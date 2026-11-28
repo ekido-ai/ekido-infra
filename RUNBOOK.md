@@ -190,6 +190,16 @@ To turn it off: move `/etc/ekido/valkey.env` aside and restart the Platform.
 
 A revoked key, a sign-out and "delete my data" take effect at once. The one exception: if Valkey cannot be reached at the moment of the revoke, a remembered entry can still work for up to 30 seconds after it comes back.
 
+## Verifiers: keep the quorum a majority (ekido-internal#182)
+
+A job's payout and its refund must never both be signed. That holds only while **`quorum * 2 > number of verifiers`** (today 2 of 3, read from the escrow on 28 Nov): a verifier that passed a job's final checkpoint refuses to sign a refund for it, so the verifiers that passed cannot be outvoted by the rest. The contract does not enforce it: `setVerifiers` only requires `1 <= quorum <= n`.
+
+**Rule for whoever calls `setVerifiers` (the contract owner):** before the call, check that `quorum * 2 > n` for the new list, and that the quorum is not raised or the list grown in a way that breaks it. After the call, read the set back from the chain and write the numbers in the PR or the log. Do not change the verifier set while a job is being checked.
+
+**Each verifier keeps its state folder** (`--state-dir` or `VERIFIER_STATE_DIR`, see `verifier/README.md` in ekido-workers): it holds the record of what the verifier passed and signed, and the rules above survive a restart only because of it. The `ekido-verifier@.service` unit sets it (`VERIFIER_STATE_DIR=/var/lib/ekido-verifier-%i`, kept by `StateDirectory`); back it up with the signing key.
+
+Enforcing the majority in the contract needs a new deploy of `GPUChainEscrow` and is not done here. Open: whether a refund should wait until a job's retries are used up (a product decision).
+
 ## Restarting the server
 
 A full restart takes about 2 minutes; every service above starts on its own. The Elastic IP stays attached, so DNS keeps working.
