@@ -69,7 +69,7 @@
     {
       "name": "workers",
       "repo": "ekido-ai/ekido-workers",
-      "ref": "269a4899a81f757d3bf3a8d04ae8062239194da9",
+      "ref": "e27d83a56b7ae1645614729b33f227ede6a4c24c",
       "checks": [
         "Python (agent)",
         "Python (runtime)",
