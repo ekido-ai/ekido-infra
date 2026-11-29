@@ -9,8 +9,24 @@ ready=$(curl -s -m 15 -w '\n%{http_code}' http://127.0.0.1:8003/readyz)
 code=${ready##*$'\n'}; body=${ready%$'\n'*}
 [ "$code" = "200" ] || problems+=("coordinator readyz $code: $(echo "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(", ".join(f"{k}: {v[\"detail\"]}" for k,v in d["checks"].items() if not v["ok"]))' 2>/dev/null || echo unreachable)")
 for svc in ekido-coordinator ekido-verifier@1 ekido-verifier@2 ekido-web ekido-smoke-provider caddy; do
+  # A verifier unit that is not enabled here runs on another host (live's verifiers moved, ekido-internal#193): the poll check below covers them.
+  case "$svc" in ekido-verifier@*) systemctl is-enabled --quiet "$svc" 2>/dev/null || continue ;; esac
   systemctl is-active --quiet "$svc" || problems+=("service $svc is $(systemctl is-active "$svc")")
 done
+# Are a quorum of verifiers polling, wherever they run? Two bad reads in a row (this run and the last), so a coordinator restart, after which
+# nobody has polled yet, does not alert. A coordinator that does not know the route (older code) is not counted as a problem.
+vs=$(curl -s -m 10 "http://127.0.0.1:8003/verifiers/status?within_seconds=300" 2>/dev/null)
+read -r quorum polled <<<"$(printf '%s' "$vs" | python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin); print(d["quorum"] or 0, d["polled_recently"])
+except Exception:
+    print(0, 0)' 2>/dev/null)"
+if [ "${quorum:-0}" -ge 1 ] && [ "${polled:-0}" -lt "$quorum" ]; then
+  if [ -f "$OUT/verifiers-low" ]; then problems+=("only ${polled} of the ${quorum} verifiers needed polled in the last 5 minutes: no final check can finish"); fi
+  : > "$OUT/verifiers-low"
+else
+  rm -f "$OUT/verifiers-low"
+fi
 SITE_HOST=ekido.xyz
 API_HOST=api.ekido.xyz
 [ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # A staging server sets its own names here.

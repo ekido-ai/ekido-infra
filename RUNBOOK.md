@@ -216,6 +216,20 @@ A job stays `VALIDATING` with the money held when the verifiers cannot reach a q
 
 Do not copy a change that needs a new `ekido-core` or a new Python package this way.
 
+## The verifier host (ekido-internal#193)
+
+On 29 Nov live's two verifiers were moved to the **staging server** (units `ekido-livecheck@1` and `@2`, the same keys as `ekido-verifier@1`/`@2`, pointing at `https://api.ekido.xyz/sepolia`) to free RAM and CPU on live. Consequences:
+
+- **A second single point of failure.** If that host or those units stop, live has no verifiers and no final check can finish. `ekido-monitor` now reads `GET /verifiers/status` from the coordinator and logs an error ("only N of the M verifiers needed polled in the last 5 minutes") when fewer than a quorum polled for two reads in a row (about 10 minutes). Read it with `journalctl -t ekido-monitor -p err`. Like every monitor message it goes only to the journal: **no one is paged**. A verifier unit that is not enabled on a host is no longer reported as down there.
+- **The verifier code is frozen.** The staging server's autodeploy follows `deploy.json`, not `deploy.live.json`, and its autodeploy is switched off for these units, so their code stays at what was copied by hand (core v0.4.6, ekido-workers fe8723d on 29 Nov). **Before any release that changes the verifier or core (for example the stricter product-descriptions check, ekido-internal#194), the verifier host must be updated first**, or a new quote will be judged by a verifier that does not know its policy hash and refuses it.
+- **Verifier routes are not rate limited per address** any more (coordinator, ekido-internal#193), so live's `RATE_LIMIT_WRITES_PER_MINUTE=600` workaround can go back to the default once that is deployed. That is a change on live: Piyush's "haan".
+
+**To update the verifier host** (steps follow the stuck-check hotfix above; **not run on that host, and its exact paths and unit file names are not recorded here: confirm them first**):
+1. Find what live should run: `deploy.live.json` in ekido-infra (core and workers commits). Find what the host runs now (the commit it was copied from).
+2. Back up the verifier code on the host, copy the new `verifier`, `runtime` and, if the release needs it, `ekido-core` from exactly those commits, and compile them.
+3. Restart `ekido-livecheck@1` and `@2` one at a time, and confirm `GET /verifiers/status` on live shows both polling before the next.
+4. Write the commits now on the host in the release pull request.
+
 ## Restarting the server
 
 A full restart takes about 2 minutes; every service above starts on its own. The Elastic IP stays attached, so DNS keeps working.
