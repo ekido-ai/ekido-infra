@@ -18,6 +18,18 @@ class VerifierDeploy(unittest.TestCase):
         for needle in ("## Verifiers: keep the quorum a majority", "`quorum * 2 > number of verifiers`", "`setVerifiers`", "VERIFIER_STATE_DIR"):
             self.assertIn(needle, text)
 
+    def test_the_monitor_watches_that_a_quorum_of_verifiers_polls_and_skips_units_that_run_elsewhere(self):
+        script = (SERVER / "ops" / "ekido-monitor.sh").read_text(encoding="utf-8")
+        self.assertIn("/verifiers/status", script)
+        self.assertIn("verifiers-low", script)  # two bad reads in a row
+        self.assertIn("systemctl is-enabled", script)  # a verifier unit not enabled here is not "down"
+        self.assertIn("no final check can finish", script)
+
+    def test_the_runbook_has_the_verifier_host_section_and_says_what_it_does_not_know(self):
+        text = (SERVER.parent / "RUNBOOK.md").read_text(encoding="utf-8")
+        for needle in ("## The verifier host", "ekido-livecheck@1", "deploy.live.json", "verifier host must be updated first", "not run on that host"):
+            self.assertIn(needle, text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -216,6 +216,33 @@ A job stays `VALIDATING` with the money held when the verifiers cannot reach a q
 
 Do not copy a change that needs a new `ekido-core` or a new Python package this way.
 
+## The verifier host (ekido-internal#193)
+
+On 29 Nov live's two verifiers were moved to the **staging server** (units `ekido-livecheck@1` and `@2`, the same keys as `ekido-verifier@1`/`@2`, pointing at `https://api.ekido.xyz/sepolia`) to free RAM and CPU on live. Consequences:
+
+- **A second single point of failure.** If that host or those units stop, live has no verifiers and no final check can finish. `ekido-monitor` now reads `GET /verifiers/status` from the coordinator and logs an error ("only N of the M verifiers needed polled in the last 5 minutes") when fewer than a quorum polled for two reads in a row (about 10 minutes). Read it with `journalctl -t ekido-monitor -p err`. Like every monitor message it goes only to the journal: **no one is paged**. A verifier unit that is not enabled on a host is no longer reported as down there.
+- **The verifier code is frozen.** The staging server's autodeploy follows `deploy.json`, not `deploy.live.json`, and its autodeploy is switched off for these units, so their code stays at what was copied by hand (core v0.4.6, ekido-workers fe8723d on 29 Nov). **Before any release that changes the verifier or core (for example the stricter product-descriptions check, ekido-internal#194), the verifier host must be updated first**, or a new quote will be judged by a verifier that does not know its policy hash and refuses it.
+- **Verifier routes are not rate limited per address** any more (coordinator, ekido-internal#193), so live's `RATE_LIMIT_WRITES_PER_MINUTE=600` workaround can go back to the default once that is deployed. That is a change on live: Piyush's "haan".
+
+**Where it is, as set up by hand on 29 Nov (read from the host, no secrets here):**
+
+- **Host:** the staging EC2 instance `i-0b86f32eed4a36619` (Elastic IP 15.207.212.147, ap-south-1). Reach it with SSM, as for live.
+- **Units:** `ekido-livecheck@1` and `ekido-livecheck@2`, enabled. The template is `/etc/systemd/system/ekido-livecheck@.service`, a copy of `ekido-verifier@.service` with three differences: `ExecStart=/opt/ekido/venv/bin/python -m ekido_verifier.worker --coordinator https://api.ekido.xyz/sepolia --device cpu`, `EnvironmentFile=/etc/ekido/livecheck-%i.env`, `StateDirectory=ekido-livecheck-%i` (state in `/var/lib/ekido-livecheck-%i`). The `Requires=ekido-coordinator.service` line was removed: with it, stopping the staging coordinator stopped the verifiers. A drop-in `/etc/systemd/system/ekido-livecheck@.service.d/threads.conf` sets one thread each (`OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`).
+- **Keys and settings:** `/etc/ekido/livecheck-1.env` and `livecheck-2.env` (mode 600). Names inside: `VERIFIER_KEY`, `VERIFIER_RPC_URL`, `VERIFIER_CHAIN_ID`, `VERIFIER_ESCROW_ADDRESS`. The keys are the **same keys as live's** `/etc/ekido/verifier-1.env` and `verifier-2.env`, so the addresses are the ones in live's `VERIFIER_ADDRESSES`. New keys do not work: the coordinator refuses to start when its verifier set differs from the escrow's (the first attempt on 29 Nov was rolled back).
+- **Code:** `/opt/ekido/workers/verifier`, `/opt/ekido/workers/runtime`, `/opt/ekido/packages/ekido_core` (what the staging auto-deploy last installed: core v0.4.6, ekido-workers fe8723d).
+- **Switched off on the host, not deleted:** `ekido-autodeploy.timer`, its own `ekido-verifier@1/@2`, coordinator, platform, web, inference, the assistant engines and the smoke provider. `staging.ekido.xyz` therefore answers nothing.
+- **On live:** `ekido-verifier@1/@2` are disabled. Never run both copies at once: it is the same key.
+- **Not carried over:** the verifiers' state folders. The record of final PASS reports and signed verdicts for jobs checked before the move stayed in live's `/var/lib/ekido-verifier-1` and `-2`, so a settlement of an older job waiting for a signature is refused ("no locally observed final evaluation context").
+
+**To move the verifiers back to live (undo):** on the host `systemctl disable --now ekido-livecheck@1 ekido-livecheck@2`; then on live `systemctl enable --now ekido-verifier@1 ekido-verifier@2`.
+
+**To update the verifier host** (these steps are **not run on that host** yet; the paths above are real):
+1. Find what live should run: `deploy.live.json` in ekido-infra (core and workers commits). Find what the host runs now (the commits above).
+2. Back up: `sudo tar -czf /opt/ekido-backups/livecheck-$(date -u +%Y%m%d-%H%M%S).tgz -C /opt/ekido workers/verifier workers/runtime packages/ekido_core`.
+3. Copy the new `verifier`, `runtime` and, if the release needs it, `ekido_core` from exactly those commits into `/opt/ekido/workers/` and `/opt/ekido/packages/`, and run `/opt/ekido/venv/bin/python -m compileall -q /opt/ekido/workers /opt/ekido/packages`.
+4. `sudo systemctl restart ekido-livecheck@1`, check `GET /verifiers/status` on live, then `@2`.
+5. Write the commits now on the host in the release pull request. **A release that changes how a policy is judged (core scoring versions) must reach this host before the platform that issues it** (ekido-internal#194).
+
 ## Restarting the server
 
 A full restart takes about 2 minutes; every service above starts on its own. The Elastic IP stays attached, so DNS keeps working.
