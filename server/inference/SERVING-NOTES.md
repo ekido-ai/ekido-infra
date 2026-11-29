@@ -1,9 +1,12 @@
 # Issue #192 — serving made repeatable: draft package
 
+
 Drafted 2026-11-29 by reading ekido-infra's RUNBOOK ("Publishing a finished model
 (serving)") and the existing pieces. Nothing here has run on staging yet.
 
+
 ## What already exists in ekido-infra (found, not invented)
+
 
 - `server/inference/publish_model.py` — publish/unpublish/list; starts one
   `ekido-engine@<id>` per model on a loopback port, writes the manifest the
@@ -16,7 +19,9 @@ Drafted 2026-11-29 by reading ekido-infra's RUNBOOK ("Publishing a finished mode
   user, Platform `INFERENCE_MODELS_ROOT` + `INFERENCE_INTERNAL_TOKEN`,
   `/etc/ekido/inference.env`) — "not done yet on staging or live".
 
+
 ## Drafts in this folder
+
 
 1. `install-serving.sh` — item 1: the RUNBOOK's one-time steps as one
    idempotent root script (build, user, unit, env file with a generated
@@ -33,7 +38,9 @@ Drafted 2026-11-29 by reading ekido-infra's RUNBOOK ("Publishing a finished mode
    served answer with the verifier-side plain-prompt answer (ROUGE-L
    agreement via ekido_core.recipes), printing every raw answer.
 
+
 ## Blocked / to confirm
+
 
 - **Staging run of everything**: no staging server access from here (that's
   the operator's side). The done-criterion — a passed staging job answering
@@ -46,3 +53,10 @@ Drafted 2026-11-29 by reading ekido-infra's RUNBOOK ("Publishing a finished mode
   defaults.
 - **A passed job to publish**: depends on the verifier capacity work
   (internal #189) — the live check is the current bottleneck.
+
+
+## Notes from the live setup (29 Nov)
+
+- Converting a checkpoint: remove `extra_special_tokens` from `tokenizer_config.json` first (transformers 5 writes it as a list; the converter expects a mapping).
+- The served model was trained on plain prompts, so the chat template must pass the text through unchanged; otherwise the engine wraps the prompt and the answers drift.
+- Capacity on the 8 GB live box: the assistant plus two served models did not fit — a verifier was OOM-killed and 3 GB of swap was added. Serve one model at a time there.
