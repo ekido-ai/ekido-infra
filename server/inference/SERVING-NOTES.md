@@ -5,7 +5,6 @@ Drafted 2026-11-29 by reading ekido-infra's RUNBOOK ("Publishing a finished mode
 
 ## What already exists in ekido-infra (found, not invented)
 
-
 - `server/inference/publish_model.py` — publish/unpublish/list; starts one
   `ekido-engine@<id>` per model on a loopback port, writes the manifest the
   Platform reads, refuses a GGUF whose SHA-256 differs from the given one.
@@ -35,7 +34,6 @@ Drafted 2026-11-29 by reading ekido-infra's RUNBOOK ("Publishing a finished mode
    agreement via ekido_core.recipes), printing every raw answer.
 
 ## Blocked / to confirm
-
 
 - **Staging run of everything**: no staging server access from here (that's
   the operator's side). The done-criterion — a passed staging job answering
