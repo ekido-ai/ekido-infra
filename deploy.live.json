@@ -35,7 +35,7 @@
     {
       "name": "coordinator",
       "repo": "ekido-ai/ekido-coordinator",
-      "ref": "2c1b2d3f4c5cfd3d9987594aff43b7477d66904b",
+      "ref": "1d9feca61c6374f42edc69e73460ed28658cf0ea",
       "checks": [
         "Python (coordinator)",
         "Postgres"
@@ -115,7 +115,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "de96ff40628719581fc13d26739a061a986bb9c5",
+      "ref": "841c12a2e29bad797d8c1cafacc02279364c268e",
       "checks": [
         "Web app"
       ],
