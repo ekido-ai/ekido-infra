@@ -200,6 +200,22 @@ A job's payout and its refund must never both be signed. That holds only while *
 
 Enforcing the majority in the contract needs a new deploy of `GPUChainEscrow` and is not done here. Open: whether a refund should wait until a job's retries are used up (a product decision).
 
+## Stuck final check (ekido-internal#191)
+
+A job stays `VALIDATING` with the money held when the verifiers cannot reach a quorum. The coordinator logs an error naming the job once it is past its deadline after 3 askings (`journalctl -u ekido-coordinator | grep "no quorum"`). **The reason is in the verifiers' log**: `journalctl -u ekido-verifier@1 -u ekido-verifier@2 | grep <job id>`.
+
+**To end it and refund:** set `ABANDON_STUCK_CHECKS_AFTER_HOURS` (hours past the deadline; empty or 0 means never) in `/etc/ekido/coordinator.env` and restart the coordinator. It applies to every such job, so on live this needs Piyush's "haan".
+
+**To deploy a verifier fix while a job is waiting.** The auto-deploy waits while a job is computing inside its deadline, so a fix the job needs can be blocked by that job. Only the verifiers need to restart; the coordinator and the job's state stay as they are, and the coordinator asks again within a minute. With the fix merged and green:
+
+1. Back up: `sudo tar -czf /opt/ekido-backups/verifier-$(date -u +%Y%m%d-%H%M%S).tgz -C /opt/ekido workers/verifier workers/runtime`
+2. Copy the new `verifier/ekido_verifier` (and `runtime/ekido_runtime` if it changed) from that exact commit into `/opt/ekido/workers/`.
+3. `sudo /opt/ekido/venv/bin/python -m compileall -q /opt/ekido/workers` must succeed.
+4. `sudo systemctl restart ekido-verifier@1 ekido-verifier@2`, then check `systemctl is-active` for both and their log.
+5. To undo, unpack the backup over `/opt/ekido` and restart both.
+
+Do not copy a change that needs a new `ekido-core` or a new Python package this way.
+
 ## Restarting the server
 
 A full restart takes about 2 minutes; every service above starts on its own. The Elastic IP stays attached, so DNS keeps working.
