@@ -54,7 +54,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "7087cb1fe5ea3a51fef797b091b44373f02920eb",
+      "ref": "93d55952ae4bb9808cca290a778c39e43e4de47d",
       "checks": [
         "Python (platform)",
         "Postgres"
@@ -115,7 +115,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "841c12a2e29bad797d8c1cafacc02279364c268e",
+      "ref": "b53fb5d913f6284d4862e267be50eb8d6c31ddbb",
       "checks": [
         "Web app"
       ],
