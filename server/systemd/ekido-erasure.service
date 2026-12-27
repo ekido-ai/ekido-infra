@@ -1,0 +1,22 @@
+[Unit]
+Description=Ekido erasure (destroys the files and keys of jobs whose customer deleted their data)
+After=ekido-coordinator.service ekido-platform.service
+
+[Service]
+Type=oneshot
+# Like ekido-retention: it works inside the coordinator's state folder, so it runs as root.
+# What it does: apps/coordinator/ekido_coordinator/erasure_worker.py.
+WorkingDirectory=/opt/ekido
+Environment=PYTHONPATH=/opt/ekido/apps/coordinator:/opt/ekido/packages/ekido_core
+Environment=DATABASE_URL=sqlite:////var/lib/ekido-coordinator/jobs.db
+Environment=ARTIFACT_DIR=/var/lib/ekido-coordinator/artifacts
+Environment=PLATFORM_URL=http://127.0.0.1:8010
+EnvironmentFile=/etc/ekido/coordinator.env
+EnvironmentFile=-/etc/ekido/storage.env
+EnvironmentFile=-/etc/ekido/database.env
+# The worker reads the shared token as INTERNAL_TOKEN. It has no use for the coordinator's wallet key.
+ExecStart=/bin/sh -c 'INTERNAL_TOKEN="$$PLATFORM_INTERNAL_TOKEN" exec env -u COORDINATOR_PRIVATE_KEY /opt/ekido/venv/bin/python -m ekido_coordinator.erasure_worker --once'
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

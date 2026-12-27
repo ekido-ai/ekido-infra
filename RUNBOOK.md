@@ -41,6 +41,7 @@ One AWS EC2 instance (`ekido-server`, `m7i-flex.large` with 8 GB of memory, Mumb
 | `ekido-monitor.timer` | Health check every 5 minutes |
 | `ekido-backup.timer` | Backup every day at 03:00 UTC |
 | `ekido-retention.timer` | Checkpoint retention every day at 03:30 UTC (dry run by default) |
+| `ekido-erasure.timer` | Carries out customers' "delete my data" every 15 minutes |
 | `ekido-autodeploy.timer` | Installs the commits in `deploy.live.json` every 5 minutes, when their CI is green |
 
 Code lives in `/opt/ekido` (the web app in `/opt/ekido/web`, the inference binary in `/opt/ekido/bin/ekido-inference`), ops scripts in `/opt/ekido-ops`, and state in `/var/lib/ekido-*`. Keys and settings live in root-only files under `/etc/ekido/`, sourced from AWS SSM Parameter Store (`/ekido/server/*`, SecureString). They are never printed, logged or committed.
@@ -106,6 +107,8 @@ Checkpoints are what let a job resume on another device, so they are never remov
 - Anything else moves to `/var/lib/ekido-coordinator/artifacts-quarantine/<date>/`. With `--apply`, quarantine folders older than 30 days are purged. Manifests and database rows are never removed.
 
 It ships as a **dry run** and only logs what it would move (`journalctl -u ekido-retention -n 5`). To turn it on, add `--apply` with `systemctl edit ekido-retention.service`. To put a quarantined blob back, use `ArtifactStore.restore(<sha256>)`, or move the file back under `artifacts/<first two hex>/`.
+
+When a customer deletes their data, `ekido-erasure.timer` destroys each job's key and files, and only then tells the Platform it is done. A job that is still running is tried again on a later pass. On a server set up before this timer existed, copy both `ekido-erasure` unit files to `/etc/systemd/system/`, then `systemctl daemon-reload && systemctl enable --now ekido-erasure.timer`. Check it with `journalctl -u ekido-erasure -n 5`. Backups made earlier still hold a copy until they expire.
 
 Limits, set in `/etc/ekido/coordinator.env`:
 - `MAX_JOB_STORAGE_BYTES` (default 5 GiB) caps the checkpoint bytes one job keeps. A commit over it is refused with `STORAGE_QUOTA`.
