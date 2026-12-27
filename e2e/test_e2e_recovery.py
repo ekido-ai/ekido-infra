@@ -15,6 +15,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
+import pyrage
 from eth_account import Account
 
 from ekido_core.gpck import manifest_hash  # noqa: F401  (import check for the test environment)
@@ -48,7 +49,8 @@ class Cluster(unittest.TestCase):
         self.base = f"http://127.0.0.1:{self.port}"
         self.processes = {}
         self.addCleanup(self.stop_all)
-        env = {**os.environ, "PYTHONPATH": PYTHONPATH, "DATABASE_URL": f"sqlite:///{self.root}/test.db", "DEMO_MODE": "1", "ARTIFACT_DIR": str(self.root / "artifacts"), "PYTHONDONTWRITEBYTECODE": "1", **self.server_env}
+        env = {**os.environ, "PYTHONPATH": PYTHONPATH, "DATABASE_URL": f"sqlite:///{self.root}/test.db", "DEMO_MODE": "1", "ARTIFACT_DIR": str(self.root / "artifacts"), "PYTHONDONTWRITEBYTECODE": "1",
+               "JOB_KEY_WRAP": "local", "LOCAL_WRAP_IDENTITY": str(pyrage.x25519.Identity.generate()), **self.server_env}  # The coordinator refuses to start without a key wrapper.
         self.logs = open(self.root / "server.log", "wb")
         self.addCleanup(self.logs.close)
         self.processes["server"] = subprocess.Popen(
@@ -94,6 +96,9 @@ class Cluster(unittest.TestCase):
         deadline = time.monotonic() + timeout  # Not time.time(): the Docker VM's wall clock can jump.
         last = None
         while time.monotonic() < deadline:
+            if self.processes["server"].poll() is not None:
+                last = "the coordinator stopped"  # Say so now, not after the whole timeout.
+                break
             try:
                 if check():
                     return
@@ -102,7 +107,7 @@ class Cluster(unittest.TestCase):
             time.sleep(interval)
         server_log = (self.root / "server.log").read_text(errors="replace")[-2500:]
         runtime_logs = "\n".join(f"[{p.parent.name}]\n{p.read_text(errors='replace')[-1500:]}" for p in self.root.rglob("runtime.log"))
-        self.fail(f"timed out waiting for {what} (last error: {last})\n--- server log\n{server_log}\n--- agent logs\n{self.agent_logs()}\n--- runtime logs\n{runtime_logs}")
+        self.fail(f"gave up waiting for {what} (last error: {last})\n--- server log\n{server_log}\n--- agent logs\n{self.agent_logs()}\n--- runtime logs\n{runtime_logs}")
 
     def agent_logs(self):
         logs = [*self.root.glob("agent_*.log"), *self.root.glob("verifier_*.log")]

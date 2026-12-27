@@ -13,7 +13,6 @@ import unittest
 import urllib.request
 import zipfile
 
-import pyrage
 from eth_account import Account
 from safetensors.numpy import load as load_tensors
 
@@ -27,7 +26,7 @@ AGE_HEADER = b"age-encryption.org/v1"
 class EncryptedJob(Cluster):
     def setUp(self):
         self.server_env = {
-            "JOB_KEY_WRAP": "local", "LOCAL_WRAP_IDENTITY": str(pyrage.x25519.Identity.generate()), "ENCRYPT_CHECKPOINTS": "1",
+            "ENCRYPT_CHECKPOINTS": "1",
             "VERIFIER_ADDRESSES": ",".join(Account.from_key(key).address for key in VERIFIERS), "VERIFIER_QUORUM": "2",
         }
         super().setUp()
