@@ -35,7 +35,18 @@ PATH=$PATH:/snap/bin
 
 # The snap-packaged AWS CLI writes nothing when its output goes straight to a file, so it is always read through a pipe.
 # create.sh stores "unset" until someone types the real value.
-secret() { aws ssm get-parameter --name "/ekido/server/$1" --with-decryption --query Parameter.Value --output text 2>/dev/null | tr -d '\r\n ' | sed 's/^unset$//'; }
+raw_secret() { aws ssm get-parameter --name "/ekido/server/$1" --with-decryption --query Parameter.Value --output text 2>/dev/null; }
+secret() { raw_secret "$1" | tr -d '\r\n ' | sed 's/^unset$//'; }
+
+# A bad address stops the platform at startup, so this is the platform's own rule (EMAIL in accounts.py). Never log the rejected values.
+admin_emails() {
+  jq -Rsc '
+    split(",") | map(gsub("^\\s+|\\s+$"; "") | select(. != "")) as $entries
+    | ($entries | map(select(test("^[^@\\s]{1,64}@[^@\\s]{1,253}\\.[^@\\s]{2,}$")))) as $valid
+    | (($entries | length) - ($valid | length)) as $skipped
+    | (select($skipped > 0) | "Warning: skipped \($skipped) invalid entries. Correct /ekido/server/admin-emails.\n" | stderr | empty),
+      $valid'
+}
 
 echo "== swap"
 if [ ! -f /swapfile ]; then
@@ -57,10 +68,14 @@ for name in coordinator-private-key verifier-1-key verifier-2-key; do
   S[$name]=$(secret "$name") || true
   [ -n "${S[$name]}" ] || { echo "the secret $name has no value: run create.sh secrets"; exit 1; }
 done
-for name in smtp-password razorpay-key-id razorpay-key-secret razorpay-webhook-secret admin-emails; do
+for name in smtp-password razorpay-key-id razorpay-key-secret razorpay-webhook-secret; do
   S[$name]=$(secret "$name") || true
   [ -n "${S[$name]}" ] || missing+=("$name")
 done
+if ! S[admin-emails]=$(raw_secret admin-emails) || [[ ${S[admin-emails]} =~ ^[[:space:]]*(unset[[:space:]]*)?$ ]]; then
+  S[admin-emails]=''
+  missing+=(admin-emails)
+fi
 if [ ${#missing[@]} -gt 0 ]; then
   echo "no value yet for: ${missing[*]}"
   [ "${ALLOW_MISSING:-0}" = 1 ] || { echo "type them in Parameter Store, or run with ALLOW_MISSING=1"; exit 1; }
@@ -91,7 +106,8 @@ VERIFIERS="$(address verifier-1-key),$(address verifier-2-key)"
     echo EMAIL_SENDER=none   # never "log" here: that would write working sign-in links to the journal
   fi
   printf 'RAZORPAY_KEY_ID=%s\nRAZORPAY_KEY_SECRET=%s\nRAZORPAY_WEBHOOK_SECRET=%s\n' "${S[razorpay-key-id]}" "${S[razorpay-key-secret]}" "${S[razorpay-webhook-secret]}"
-  printf 'ADMIN_EMAILS=%s\n' "$(printf '%s' "${S[admin-emails]}" | jq -Rsc 'split(",") | map(select(. != ""))')"
+  admins=$(printf '%s' "${S[admin-emails]}" | admin_emails)
+  printf 'ADMIN_EMAILS=%s\n' "$admins"
 } > /etc/ekido/platform.env
 
 for n in 1 2; do
