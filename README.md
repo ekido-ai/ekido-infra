@@ -51,10 +51,10 @@ python -m unittest discover -s server/tests -p 'test_*deploy.py' -v
 
 CI also runs `test_caddy_inference_routes.py` with a pinned Caddy binary (`CADDY_BIN`) and validates `k8s/overlays/live` with pinned `kustomize` and `kubeconform`.
 
-The end-to-end tests start a real coordinator, provider agents and verifiers on CPU and kill them on purpose. `.github/workflows/e2e.yml` runs them every night against the main branch of each repo. Locally, with the repos side by side:
+The end-to-end tests start a real coordinator, provider agents and verifiers on CPU and kill them on purpose (and `customer` runs the real platform and coordinator together with scripted device/verifier protocols). `.github/workflows/e2e.yml` runs them every night against the main branch of each repo. Locally, with the repos side by side (`customer` also needs `ekido-platform`):
 
 ```bash
-python e2e/run.py --repos .. recovery encrypted
+python e2e/run.py --repos .. recovery encrypted customer
 ```
 
 ## How it is built and deployed
