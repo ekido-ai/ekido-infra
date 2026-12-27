@@ -2,32 +2,25 @@
 
 How the hosted Base Sepolia network is run, checked, backed up and restored. Everything here is a test network with test USDC.
 
-## Moving to Google Cloud (December 2026)
+## Setting up in a new AWS account (December 2026)
 
-The AWS servers have not answered since 12 December 2026. The network is being set up again on Google Cloud, on one server, with the same domain, escrow and wallets and an **empty database**. Until that server runs, read the AWS parts below as history. Where the two differ:
+The servers have not answered since 12 December 2026. The network is being set up again in a new AWS account, on one server, with the same domain, escrow and wallets and an **empty database**. The sections below describe the old servers; the new one works the same way, except:
 
-| | AWS (old) | Google Cloud (new) |
-|---|---|---|
-| Server | `m7i-flex.large`, `ap-south-1` | `e2-standard-4`, 60 GB disk, `asia-south1-a`, named `ekido-server` |
-| Getting in | SSM | `gcloud compute ssh ekido-server --project <id> --zone asia-south1-a --tunnel-through-iap` |
-| Secrets, source of truth | SSM Parameter Store | Secret Manager |
-| Job keys | `JOB_KEY_WRAP=kms` | `JOB_KEY_WRAP=gcp-kms`, `KMS_KEY_ID` = the key's full name |
-| Backups | `BACKUP_S3_BUCKET` | `BACKUP_GCS_BUCKET` (`<project>-backups`) |
-| Checkpoint files | S3, direct | on the server's disk (no `storage.env`) |
-| Verifiers | on their own host | `@1` and `@2` on this server. Never run the old copies at the same time: they use the same keys |
+- The instance id, IP address and account number are new.
+- Both verifiers run on this server (`ekido-verifier@1`, `@2`), not on their own host. Never run the old copies at the same time: they use the same keys.
+- There is no staging server.
+- `/ekido/server/` in Parameter Store holds one value per name (listed below), not whole env files.
 
-**Setting it up**, from an operator machine signed in with `gcloud auth login` (add `DRY_RUN=1` to see the commands first):
+From an operator machine signed in to the new account (add `DRY_RUN=1` to see the commands first):
 
-1. `PROJECT=<id> BILLING_ACCOUNT=<id> bash server/gcp/create.sh base`: project, budget alert, network, KMS key, backup bucket, empty secrets. The alert only sends an email; it does not stop spending.
-2. `PROJECT=<id> bash server/gcp/create.sh secrets <.env> <GPUChainEscrow.json>`: the wallet keys and the escrow ABI.
-3. Type the other secrets in the console (Security, Secret Manager): `smtp-password`, `razorpay-key-id`, `razorpay-key-secret`, `razorpay-webhook-secret`, and `admin-emails` (comma-separated).
-4. `PROJECT=<id> bash server/gcp/create.sh server`: the fixed IP and the server. Billing for them starts here.
-5. On the server, as root: `install -d /etc/ekido && echo live > /etc/ekido/environment`, clone this repo, then `bash server/bootstrap.sh` and `bash server/gcp/fresh-start.sh`. `deploy.live.json` must already point at ekido-core v0.4.7 and a coordinator that knows `gcp-kms`.
+1. `ACCOUNT=<id> BUDGET_EMAIL=<address> bash server/aws/create.sh base`: role, buckets, KMS key, budget alert, empty secrets. The alert only sends an email; it does not stop spending.
+2. `ACCOUNT=<id> bash server/aws/create.sh secrets <.env> <GPUChainEscrow.json>`: the wallet keys and the escrow ABI.
+3. Type the other secrets in the console (Systems Manager, Parameter Store, Edit): `smtp-password`, `razorpay-key-id`, `razorpay-key-secret`, `razorpay-webhook-secret`, and `admin-emails` (comma-separated).
+4. `ACCOUNT=<id> bash server/aws/create.sh server`: the server and its fixed IP. Billing for them starts here. `INSTANCE_TYPE` changes the size.
+5. On the server, as root: `install -d /etc/ekido && echo live > /etc/ekido/environment`, clone this repo, then `bash server/bootstrap.sh` and `bash server/aws/fresh-start.sh`.
 6. Point the DNS records of `ekido.xyz` and `api.ekido.xyz` at the IP and run `fresh-start.sh` again. It starts Caddy only when both names point to the server.
 
-**Changing a secret:** add a new version in Secret Manager, then run `fresh-start.sh` again. It rewrites the files in `/etc/ekido/` and restarts the services, so a line added there by hand is lost. The database is kept.
-
-**Restoring** works as in "Restoring" below; fetch the snapshot with `gcloud storage cp gs://<project>-backups/db/<file> .`.
+**Changing a secret:** edit it in Parameter Store, then run `fresh-start.sh` again. It rewrites the files in `/etc/ekido/` and restarts the services, so a line added there by hand is lost. The database is kept.
 
 ## What runs where
 
