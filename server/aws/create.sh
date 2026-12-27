@@ -71,11 +71,13 @@ EOF
     have ssm get-parameter --name "/ekido/server/$s" || run ssm put-parameter --name "/ekido/server/$s" --type SecureString --value unset --output text
   done
 
-  if [ -z "$(a budgets describe-budgets --account-id "$ACCOUNT" --query "Budgets[?BudgetName=='ekido-monthly'].BudgetName" --output text 2>/dev/null)" ]; then
+  # By name: an account with no budget at all answers "None", which is not the same as an empty answer.
+  if ! have budgets describe-budget --account-id "$ACCOUNT" --budget-name ekido-monthly; then
     echo "== budget alert"
     : "${BUDGET_EMAIL:?set BUDGET_EMAIL: where the spending alerts go}"
+    # Credits are left out of the sum: with them in, the cost stays near 0 and no alert comes until they have run out.
     run budgets create-budget --account-id "$ACCOUNT" \
-      --budget "{\"BudgetName\":\"ekido-monthly\",\"BudgetLimit\":{\"Amount\":\"$BUDGET_USD\",\"Unit\":\"USD\"},\"TimeUnit\":\"MONTHLY\",\"BudgetType\":\"COST\"}" \
+      --budget "{\"BudgetName\":\"ekido-monthly\",\"BudgetLimit\":{\"Amount\":\"$BUDGET_USD\",\"Unit\":\"USD\"},\"TimeUnit\":\"MONTHLY\",\"BudgetType\":\"COST\",\"CostTypes\":{\"IncludeCredit\":false,\"IncludeRefund\":false}}" \
       --notifications-with-subscribers "$(for t in ACTUAL:50 ACTUAL:80 ACTUAL:100 FORECASTED:100; do
         printf '{"Notification":{"NotificationType":"%s","ComparisonOperator":"GREATER_THAN","Threshold":%s,"ThresholdType":"PERCENTAGE"},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"%s"}]}\n' "${t%%:*}" "${t#*:}" "$BUDGET_EMAIL"
       done | sed '$!s/$/,/; 1s/^/[/; $s/$/]/' | json notify.json)"

@@ -32,6 +32,10 @@ class CreateScript(unittest.TestCase):
         for needle in ("--disable-api-termination", "HttpTokens=required", "RestrictPublicBuckets=true"):
             self.assertIn(needle, self.script)
 
+    def test_the_budget_alert_counts_spending_that_credits_cover(self):
+        self.assertIn(r'\"IncludeCredit\":false', self.script)
+        self.assertIn("have budgets describe-budget --account-id", self.script)  # "None" once passed for an existing budget
+
     def test_a_wallet_key_is_never_an_argument(self):
         self.assertIn('--value "$(file "$TMP/key")"', self.script)
         self.assertNotRegex(self.script, r'--value "\$\(wallet_key')
