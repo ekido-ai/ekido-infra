@@ -63,6 +63,16 @@ systemctl is-active caddy ekido-coordinator ekido-platform ekido-inference ekido
 journalctl -t ekido-monitor -p err --since today       # problems the monitor found
 ```
 
+### Follow one request
+
+The Platform and the Coordinator answer every HTTP request with an `X-Request-Id` header and write one JSON line for it: method, route, status, time and that ID, never the body or customer data. The Platform sends the ID along when it calls the Coordinator, so one search shows both sides:
+
+```bash
+journalctl -u ekido-platform -u ekido-coordinator --since "1 hour ago" | grep <id>
+```
+
+Ask a customer who reports a problem for the `X-Request-Id` of the failing call. The Inference service also answers with an ID and logs it (`journalctl -u ekido-inference`), but does not pass it on to the Platform yet.
+
 ## Alerts
 
 The **Uptime** workflow (`.github/workflows/uptime.yml`) checks `/sepolia/readyz` (must say `"status": "ready"`) and `/`, `/chain`, `/provide` every 15 minutes. On failure, GitHub emails the repository admins. On the server, `ekido-monitor.timer` runs `/opt/ekido-ops/ekido-monitor.sh` every 5 minutes and logs problems to the journal (it checks `/readyz`, `ekido-coordinator`, enabled `ekido-verifier@*` units, `ekido-web`, `ekido-smoke-provider`, `caddy`, `/verifiers/status`, the public site/health URLs, and root disk usage).
@@ -205,6 +215,17 @@ Each job gets its own age key. The coordinator keeps the secret half only **wrap
 
 What this does not give you yet: deleting a job's key does not make **older database backups** unreadable, because every job key is wrapped by the same KMS key. That needs a key per customer (an open decision); until then say "removed from our live systems", not "unrecoverable".
 
+## Customer datasets locked in the database
+
+**Off until someone turns it on.** The Platform's migration 0013 is applied by itself when a release that has it starts, and changes nothing while `DATA_KEY_WRAP` is empty. Turning it on for live needs Piyush's "haan".
+
+1. Take a backup and check that it reached the bucket (see Backups). Older dumps still hold readable rows.
+2. `boto3` must be installed in `/opt/ekido/venv`, and the server's role needs `kms:Encrypt` and `kms:Decrypt` on the key (it has both for job keys).
+3. Put `DATA_KEY_WRAP=kms` in `/etc/ekido/platform.env` and restart `ekido-platform`; `/readyz` must answer 200. New rows are locked from now on.
+4. Count the old rows with `python -m ekido_platform.data_lock --dry-run`, then lock them with the same command without `--dry-run`. It checks each row before saving it and can be run again.
+
+**There is no way back to a release without this code once rows are locked**, and losing the KMS key makes them unreadable. The running Platform can still read them: this protects copies of the database, not a server someone has broken into.
+
 ## Cache (Valkey)
 
 The Platform can use Valkey on the same server as a cache: who an API key or session belongs to, the assistant's rate limits, and webhooks already handled. Postgres stays the source of truth. If Valkey is stopped, full or broken, the Platform keeps working from the database.
@@ -232,6 +253,24 @@ Enforcing the majority in the contract needs a new deploy of `GPUChainEscrow` an
 ## Stuck final check
 
 A job stays `VALIDATING` with the money held when the verifiers cannot reach a quorum. The coordinator logs an error naming the job once it is past its deadline after 3 askings (`journalctl -u ekido-coordinator | grep "no quorum"`). **The reason is in the verifiers' log**: `journalctl -u ekido-verifier@1 -u ekido-verifier@2 | grep <job id>`.
+
+**The short reason is also in the coordinator**: a verifier that refuses sends a fixed code, and the last 200 are listed under `refusals` in `/verifiers/status`, only for the operator. They are kept in memory, so a restart clears them. This reads the token without showing it:
+
+```bash
+sudo sh -c 'sed -n "s/^API_TOKEN=\(.*\)/header = \"Authorization: Bearer \1\"/p" /etc/ekido/coordinator.env | curl -s -K - http://127.0.0.1:8003/verifiers/status'
+```
+
+| Code | What it means |
+| --- | --- |
+| `NO_CHAIN_CONFIG` | The verifier has no chain settings, so it cannot sign a verdict |
+| `NO_LOCAL_REPORT` | It has no report of its own for this job, for example because its state folder was lost |
+| `SECOND_VERDICT` | It already signed a different final verdict for this job |
+| `INPUTS_MISMATCH` | What it was asked to sign does not match its own report, the job's terms or the chain |
+| `INVALID_TASK` | The task data was malformed |
+| `KEY_REFUSED` | The coordinator did not give it the job's key |
+| `OTHER` | Anything else, such as a chain RPC that did not answer: read the verifier's log |
+
+**A slow check is not a stuck check.** After `FINAL_EVALUATION_TIMEOUT_SECONDS` (1,800) the coordinator keeps waiting while enough verifiers for a quorum have reported or are still finishing rows, up to `FINAL_EVALUATION_MAX_SECONDS` (7,200).
 
 **To end it and refund:** set `ABANDON_STUCK_CHECKS_AFTER_HOURS` (hours past the deadline; empty or 0 means never) in `/etc/ekido/coordinator.env` and restart the coordinator. It applies to every such job, so on live this needs Piyush's "haan".
 
@@ -324,5 +363,7 @@ Once per server, before the first publish (not done yet):
 2. `llama-server` must be built (`bash server/assistant/assistant-engine.sh build`) and the user `ekido-llm` must exist.
 3. Platform: `INFERENCE_MODELS_ROOT=/var/lib/ekido-inference-models` and an `INFERENCE_INTERNAL_TOKEN` of 32 or more characters.
 4. Inference: `/etc/ekido/inference.env` with `EKIDO_INFERENCE_AUTHORITY_URL=http://127.0.0.1:8010` and the same token as `EKIDO_INFERENCE_INTERNAL_TOKEN`.
+
+**What the customer sees.** `GET /v1/jobs/<job>` says `serving`: `pending` for up to 60 minutes after the job settles, `ready` when the manifest is there and the engine answers its health check, otherwise `unavailable`. Publishing is still done by hand, so a passed model shows `unavailable` after an hour if nobody publishes it. The job page then offers a test or a live key, whichever the model's `--mode` accepts.
 
 Memory: each engine may use up to 3 GB, so a server with 8 GB holds one or two besides everything else.
