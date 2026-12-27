@@ -1,9 +1,6 @@
 """Gate G2, for real: a running coordinator, separate agent processes, and a real kill.
 
-Nothing is mocked except the workload, which is the CPU synthetic one so this runs without a GPU.
-
-    docker run --rm -v <repo>:/repo -w /repo -e PYTHONPATH=apps/coordinator:packages/ekido_core:workers/agent:workers/runtime \
-      ekido-test:cpu python -m unittest tests/test_e2e_recovery.py
+Nothing is mocked except the workload, which is the CPU synthetic one so this runs without a GPU. Run it with `e2e/run.py`.
 """
 
 import json
