@@ -81,7 +81,12 @@ jobs:
         run: |
           set -euo pipefail
           kustomize build k8s/overlays/live > /tmp/live.yaml
-          kubeconform -strict -summary /tmp/live.yaml
+          mkdir -p /tmp/schemas  # it downloads a schema per kind, and GitHub sometimes refuses a few; what arrived is kept
+          for wait in 10 30 0; do
+            kubeconform -strict -summary -cache /tmp/schemas /tmp/live.yaml && exit 0
+            sleep "$wait"
+          done
+          exit 1
       - name: Enforce pinned 40-char commit image tags
         run: |
           set -euo pipefail
