@@ -76,7 +76,7 @@ same "$SRC/infra/server/sepolia_coordinator.py" "$APP/infra/server/sepolia_coord
 # messages/ holds the site text (next-intl); a page can't build without it.
 for p in src public next.config.ts messages; do same "$SRC/apps/web-combined/$p" "$WEB_LIVE/$p" || WEB=yes; done
 for f in package.json package-lock.json; do same "$SRC/apps/web-combined/$f" "$WEB_LIVE/$f" || { WEB=yes; DEPS=yes; }; done
-for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-monitor.sh; do
+for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-restore.sh ekido-monitor.sh; do
   [ -f "$SRC/infra/server/ops/$f" ] && ! cmp -s <(sed 's/\r$//' "$SRC/infra/server/ops/$f") "$OPS/$f" && OPS_CHANGED+=("$f")
 done
 # The web build script sets the addresses baked into the site, so a change to it means a rebuild.

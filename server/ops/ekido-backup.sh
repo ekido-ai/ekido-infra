@@ -19,10 +19,10 @@ mkdir -p "$DEST/db" "$DEST/artifacts"
 chmod 700 "$DEST" "$DEST/db" "$DEST/artifacts"
 if [[ "$DATABASE_URL" == postgresql* ]]; then
   # The whole database (every service's schema), as the postgres admin: each service's own user can see only its
-  # schema. Postgres's compressed custom format; pg_restore --list proves it's readable.
+  # schema. Postgres's compressed custom format.
   SNAP="$DEST/db/ekido-$STAMP.pgdump"
   runuser -u postgres -- pg_dump --format=custom ekido > "$SNAP"
-  pg_restore --list "$SNAP" >/dev/null
+  pg_restore --file=/dev/null "$SNAP"   # reads all the data, not only the list of tables
 else
 SNAP="$DEST/db/jobs-$STAMP.db.gz"
 python3 - "$SRC_DB" "$DEST/db/jobs-$STAMP.db" <<'PY'
@@ -37,6 +37,8 @@ if ok != "ok":
 PY
 gzip -9 "$DEST/db/jobs-$STAMP.db"
 fi
+# ekido-restore.sh compares this first: a copy that was cut off or damaged later can still look like a good dump.
+sha256sum < "$SNAP" > "$SNAP.sha256"
 # Artifacts are named by their hash and never change, so copying only new files is enough.
 cp -rn "$SRC_ART/." "$DEST/artifacts/" 2>/dev/null || true
 echo "backup ok: $SNAP ($(du -sh "$DEST" | cut -f1) total)"
@@ -44,6 +46,7 @@ if [ -n "$BACKUP_S3_BUCKET" ]; then
   # Each snapshot name is unique (UTC timestamp), so nothing is overwritten. `sync` without --delete only adds
   # new artifacts, which are named by their hash and never change. The instance role must not allow s3:DeleteObject.
   aws s3 cp "$SNAP" "s3://$BACKUP_S3_BUCKET/db/"
+  aws s3 cp "$SNAP.sha256" "s3://$BACKUP_S3_BUCKET/db/"
   aws s3 sync "$DEST/artifacts" "s3://$BACKUP_S3_BUCKET/artifacts"
   echo "off-site ok: s3://$BACKUP_S3_BUCKET/db/$(basename "$SNAP")"
 fi

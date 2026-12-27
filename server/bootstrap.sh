@@ -95,7 +95,7 @@ for u in "$SRC"/infra/server/systemd/ekido-*; do
   sed 's/\r$//' "$u" > "/etc/systemd/system/$(basename "$u")"; chmod 0644 "/etc/systemd/system/$(basename "$u")"
 done
 mkdir -p "$OPS"
-for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-monitor.sh; do
+for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-restore.sh ekido-monitor.sh; do
   sed 's/\r$//' "$SRC/infra/server/ops/$f" > "$OPS/$f"; chmod 0755 "$OPS/$f"; bash -n "$OPS/$f"
 done
 
