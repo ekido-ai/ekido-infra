@@ -65,6 +65,8 @@ class EncryptedJob(Cluster):
             with open(blob, "rb") as handle:
                 self.assertEqual(handle.read(len(AGE_HEADER)), AGE_HEADER, blob.name)
 
+        self.assert_devices_keep_nothing()
+
         # The customer gets the model itself, not the locked file.
         with urllib.request.urlopen(f"{self.base}/jobs/{job}/model", timeout=60) as response:
             archive = zipfile.ZipFile(io.BytesIO(response.read()))

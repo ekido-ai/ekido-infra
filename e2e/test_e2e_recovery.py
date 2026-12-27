@@ -135,6 +135,14 @@ class Cluster(unittest.TestCase):
         self.wait_for(lambda: self.provider(provider["provider_id"])["status"] == "ONLINE", f"agent {name} online", 30)
         return provider["provider_id"]
 
+    def assert_devices_keep_nothing(self):
+        """Only two logs stay on a device after its run: no rows, no checkpoints, no model."""
+        def kept():
+            return [str(p.relative_to(self.root)) for p in self.root.glob("agent_*/*/attempt_*/*") if p.name not in ("runtime.log", "events.jsonl")]
+
+        self.assertTrue(list(self.root.glob("agent_*/*/attempt_*/runtime.log")), "no run folder found, so this proves nothing")
+        self.wait_for(lambda: not kept(), "the devices to delete the job's files", 30)
+
     def provider(self, provider_id):
         return next(p for p in self.get("/providers") if p["provider_id"] == provider_id)
 
@@ -192,6 +200,7 @@ class EndToEnd(Cluster):
         self.assertEqual(chain, sorted(chain, reverse=True))
         self.assertEqual(self.get(f"/jobs/{job}")["fencing_token"], 2)
         self.assertNotEqual(self.provider(b)["status"], "OFFLINE")
+        self.assert_devices_keep_nothing()
 
     def test_a_replacement_can_be_killed_too(self):
         # The kill must reach whoever is running the job now, not a worker that was already replaced.
