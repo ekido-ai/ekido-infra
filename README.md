@@ -51,6 +51,12 @@ python -m unittest discover -s server/tests -p 'test_*deploy.py' -v
 
 CI also runs `test_caddy_inference_routes.py` with a pinned Caddy binary (`CADDY_BIN`) and validates `k8s/overlays/live` with pinned `kustomize` and `kubeconform`.
 
+The end-to-end tests start a real coordinator, provider agents and verifiers on CPU and kill them on purpose. `.github/workflows/e2e.yml` runs them every night against the main branch of each repo. Locally, with the repos side by side:
+
+```bash
+python e2e/run.py --repos .. recovery encrypted
+```
+
 ## How it is built and deployed
 
 - There is **one environment: `live`**, at `https://ekido.xyz` (rebuilt 27 December 2026). There is no staging server; it was retired on 27 December 2026.
