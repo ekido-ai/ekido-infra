@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Starts Ekido on a new Google Cloud server with an EMPTY database. Run as root on the server, from a copy of this repo, after
+# create.sh (all three parts) and bootstrap.sh:
+#   bash server/gcp/fresh-start.sh
+#   ALLOW_MISSING=1 bash server/gcp/fresh-start.sh    # start without email or payments while their secrets are not typed in yet
+# To bring back an old database instead, follow "Restoring" in the RUNBOOK after this.
+#
+# Safe to run again: settings are written again from Secret Manager (so this is also how a changed secret reaches the server), and
+# the database, the generated tokens and the passwords are kept. No secret is printed or passed as an argument.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+APP=/opt/ekido
+PY=$APP/venv/bin/python
+export PYTHONPATH=$APP/packages/ekido_core
+SITE=ekido.xyz
+API=api.ekido.xyz
+ESCROW=0x1BF65f755457a92850009c88AFb337Ec57745a22
+REGISTRY=0xcdf927CE0D885552529C5463993e64429a51c2Ff
+FEE_RECIPIENT=0x915f91f109980C5E810507feD50d5D364d15E074
+RPC=https://sepolia.base.org
+
+[ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
+[ -x "$PY" ] || { echo "run bootstrap.sh first"; exit 1; }
+[ "$(cat /etc/ekido/environment 2>/dev/null)" = live ] || { echo "write 'live' to /etc/ekido/environment before bootstrap.sh, so the server follows deploy.live.json"; exit 1; }
+
+meta() { curl -fsS --max-time 10 -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/$1"; }
+PROJECT=$(meta project/project-id) || { echo "this is not a Google Cloud server"; exit 1; }
+REGION=$(meta instance/zone | sed 's#.*/##; s/-[a-z]$//')
+MY_IP=$(meta instance/network-interfaces/0/access-configs/0/external-ip)
+BUCKET=$PROJECT-backups
+KMS_KEY=projects/$PROJECT/locations/$REGION/keyRings/ekido/cryptoKeys/ekido-data
+
+# The access token reaches curl on stdin, so it is never visible in the process list.
+google() { meta instance/service-accounts/default/token | jq -r '"Authorization: Bearer " + .access_token' | curl -fsS --max-time 20 -H @- "$1"; }
+secret() { google "https://secretmanager.googleapis.com/v1/projects/$PROJECT/secrets/$1/versions/latest:access" 2>/dev/null | jq -r .payload.data | base64 -d | tr -d '\r\n '; }
+
+echo "== swap"
+if [ ! -f /swapfile ]; then
+  fallocate -l 4G /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+swapon --show=NAME --noheadings | grep -qx /swapfile || swapon /swapfile
+
+echo "== escrow ABI"
+install -d "$APP/contracts/out/GPUChainEscrow.sol"
+google "https://storage.googleapis.com/storage/v1/b/$BUCKET/o/setup%2FGPUChainEscrow.json?alt=media" > "$APP/contracts/out/GPUChainEscrow.sol/GPUChainEscrow.json"
+jq -e '.abi | length > 0' "$APP/contracts/out/GPUChainEscrow.sol/GPUChainEscrow.json" >/dev/null
+
+echo "== secrets"
+umask 077
+declare -A S
+missing=()
+for name in coordinator-private-key verifier-1-key verifier-2-key; do
+  S[$name]=$(secret "$name") || true
+  [ -n "${S[$name]}" ] || { echo "the secret $name has no value: run create.sh secrets"; exit 1; }
+done
+for name in smtp-password razorpay-key-id razorpay-key-secret razorpay-webhook-secret admin-emails; do
+  S[$name]=$(secret "$name") || true
+  [ -n "${S[$name]}" ] || missing+=("$name")
+done
+if [ ${#missing[@]} -gt 0 ]; then
+  echo "no value yet for: ${missing[*]}"
+  [ "${ALLOW_MISSING:-0}" = 1 ] || { echo "type them in Secret Manager, or run with ALLOW_MISSING=1"; exit 1; }
+fi
+case "${S[razorpay-key-id]}" in ''|rzp_test_*) ;; *) echo "razorpay-key-id is not a test key: only test mode is allowed"; exit 1 ;; esac
+
+# Tokens the two services share. Made once, on this server, and kept.
+[ -s /etc/ekido/generated.env ] || "$PY" -c 'import secrets
+for name in ("API_TOKEN", "INTERNAL_TOKEN"): print(f"{name}={secrets.token_urlsafe(32)}")' > /etc/ekido/generated.env
+. /etc/ekido/generated.env
+address() { WALLET_KEY="${S[$1]}" "$PY" -c 'import os; from eth_account import Account; print(Account.from_key(os.environ["WALLET_KEY"]).address)'; }
+VERIFIERS="$(address verifier-1-key),$(address verifier-2-key)"
+
+{
+  printf '%s\n' CHAIN_ID=84532 "RPC_URL=$RPC" "ESCROW_ADDRESS=$ESCROW" EXPLORER_URL=https://sepolia.basescan.org \
+    "VERIFIER_ADDRESSES=$VERIFIERS" VERIFIER_QUORUM=2 PROTOCOL_FEE_BPS=800 "PROTOCOL_FEE_RECIPIENT=$FEE_RECIPIENT" \
+    INDEX_ENABLED=true "INDEX_ADDRESSES=$ESCROW,$REGISTRY" INDEX_FROM_BLOCK=55622043 \
+    PUBLIC_READ=true "CORS_ORIGINS=[\"https://$SITE\"]" PLATFORM_URL=http://127.0.0.1:8010 \
+    JOB_KEY_WRAP=gcp-kms "KMS_KEY_ID=$KMS_KEY"
+  printf 'COORDINATOR_PRIVATE_KEY=%s\nAPI_TOKEN=%s\nPLATFORM_INTERNAL_TOKEN=%s\n' "${S[coordinator-private-key]}" "$API_TOKEN" "$INTERNAL_TOKEN"
+} > /etc/ekido/coordinator.env
+
+{
+  printf '%s\n' "SITE_URL=https://$SITE" "CORS_ORIGINS=[\"https://$SITE\"]" 'EMAIL_FROM="Ekido <teamekido@gmail.com>"' "INTERNAL_TOKEN=$INTERNAL_TOKEN"
+  if [ -n "${S[smtp-password]}" ]; then
+    printf 'EMAIL_SENDER=smtp\nSMTP_HOST=smtp.gmail.com\nSMTP_PORT=587\nSMTP_USER=teamekido@gmail.com\nSMTP_PASSWORD=%s\n' "${S[smtp-password]}"
+  else
+    echo EMAIL_SENDER=none   # never "log" here: that would write working sign-in links to the journal
+  fi
+  printf 'RAZORPAY_KEY_ID=%s\nRAZORPAY_KEY_SECRET=%s\nRAZORPAY_WEBHOOK_SECRET=%s\n' "${S[razorpay-key-id]}" "${S[razorpay-key-secret]}" "${S[razorpay-webhook-secret]}"
+  printf 'ADMIN_EMAILS=%s\n' "$(printf '%s' "${S[admin-emails]}" | jq -Rsc 'split(",") | map(select(. != ""))')"
+} > /etc/ekido/platform.env
+
+for n in 1 2; do
+  printf 'VERIFIER_KEY=%s\nVERIFIER_RPC_URL=%s\nVERIFIER_CHAIN_ID=84532\nVERIFIER_ESCROW_ADDRESS=%s\n' "${S[verifier-$n-key]}" "$RPC" "$ESCROW" > "/etc/ekido/verifier-$n.env"
+done
+printf 'BACKUP_GCS_BUCKET=%s\n' "$BUCKET" > /etc/ekido/backup.env
+unset S API_TOKEN INTERNAL_TOKEN
+umask 022
+
+echo "== a real lock and unlock with Google KMS"
+KMS_KEY="$KMS_KEY" "$PY" - <<'PY'
+import os
+from ekido_core import jobkeys
+wrapper, key = jobkeys.GcpKmsWrapper.from_google(os.environ["KMS_KEY"]), jobkeys.create_job_key()
+wrapped = jobkeys.wrap_job_key(key, "fresh-start-check", wrapper)
+assert jobkeys.unwrap_job_key(wrapped, "fresh-start-check", wrapper).identity == key.identity
+try:
+    jobkeys.unwrap_job_key(wrapped, "another-job", wrapper)
+except jobkeys.JobKeyError:
+    print("KMS: works, and refuses another job's key")
+else:
+    raise SystemExit("KMS opened a key for the wrong job; stopping")
+PY
+
+echo "== database and cache"
+NO_RESTART=1 bash "$HERE/postgres.sh"
+bash "$HERE/valkey.sh"
+
+echo "== start"
+ready() {  # ready <unit> <port>
+  systemctl restart "$1"
+  for _ in $(seq 1 90); do [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$2/readyz")" = 200 ] && { echo "$1: ready"; return; }; sleep 2; done
+  echo "$1 is not ready: journalctl -u $1 -n 40"; exit 1
+}
+systemctl daemon-reload
+ready ekido-platform 8010
+ready ekido-coordinator 8003
+systemctl restart ekido-inference ekido-web ekido-verifier@1 ekido-verifier@2
+systemctl enable --now ekido-backup.timer ekido-monitor.timer ekido-retention.timer
+sleep 8
+for u in ekido-coordinator ekido-platform ekido-inference ekido-web ekido-verifier@1 ekido-verifier@2; do echo "$u: $(systemctl is-active "$u" || true)"; done
+
+echo "== HTTPS"
+# Without the DNS records every certificate request fails, and Let's Encrypt limits failed requests. So Caddy waits for them.
+here=1
+for host in $SITE $API; do [ "$(getent ahostsv4 "$host" | awk 'NR==1{print $1}')" = "$MY_IP" ] || { here=0; echo "$host does not point to $MY_IP yet"; }; done
+if [ $here = 1 ]; then
+  systemctl enable --now caddy; systemctl restart caddy
+  echo "Next: check https://$API/sepolia/readyz, then: systemctl start ekido-smoke-provider ekido-autodeploy.timer"
+else
+  systemctl disable --now caddy   # disabled too, so a restart of the server does not start it early
+  echo "Next: point the DNS records here, wait for them, and run this again."
+fi
