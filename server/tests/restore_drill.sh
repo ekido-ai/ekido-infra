@@ -64,13 +64,21 @@ fingerprint ekido | diff /tmp/before.txt - && echo "live database untouched"
 
 step "a broken file is refused, and the live database survives"
 SIZE=$(as_root stat -c %s "$DUMP")
-for part in 20000 $((SIZE * 9 / 10)); do   # cut off early, and cut off near the end
+echo "the whole dump is $SIZE bytes"
+as_root cp "$DUMP.sha256" /tmp/broken.pgdump.sha256
+for part in 20000 $((SIZE * 9 / 10)) $((SIZE - 1)); do   # cut off early, near the end, and by one byte
   as_root sh -c "head -c $part '$DUMP' > /tmp/broken.pgdump"
   if as_root bash "$HERE/ops/ekido-restore.sh" /tmp/broken.pgdump --swap; then echo "a broken file was accepted"; exit 1; fi
-  fingerprint ekido | diff /tmp/before.txt - && echo "live database untouched"
+  fingerprint ekido | diff /tmp/before.txt - && echo "$part bytes: refused, live database untouched"
   [ "$(root_sql postgres "SELECT count(*) FROM pg_database WHERE datname LIKE 'ekido%'")" = 1 ] || { echo "a half-made database was left behind"; exit 1; }
-  as_root systemctl start ekido-coordinator ekido-platform
 done
+# What Postgres alone notices, for backups made before the checksums. Shown, not required.
+as_root rm /tmp/broken.pgdump.sha256
+for part in $((SIZE / 2)) $((SIZE * 9 / 10)); do
+  as_root sh -c "head -c $part '$DUMP' > /tmp/broken.pgdump"
+  if as_root bash "$HERE/ops/ekido-restore.sh" /tmp/broken.pgdump; then echo "without a checksum, $part of $SIZE bytes: ACCEPTED"; else echo "without a checksum, $part of $SIZE bytes: refused"; fi
+done
+fingerprint ekido | diff /tmp/before.txt - && echo "live database untouched"
 
 step "disaster 1: rows and a table are gone, the server still stands"
 root_sql ekido "TRUNCATE coordinator.jobs CASCADE; DROP TABLE platform.datasets CASCADE"

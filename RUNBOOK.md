@@ -81,7 +81,7 @@ The **Uptime** workflow (`.github/workflows/uptime.yml`) checks `/sepolia/readyz
 
 Every day at 03:00 UTC, `/opt/ekido-ops/ekido-backup.sh` (source: `server/ops/ekido-backup.sh`):
 
-1. If `/etc/ekido/database.env` sets `DATABASE_URL` starting with `postgresql`, dumps the whole `ekido` database with `pg_dump --format=custom` to `/var/backups/ekido/db/ekido-<stamp>.pgdump` and verifies it with `pg_restore --list`. Otherwise, takes a consistent SQLite snapshot with the online backup API, runs `PRAGMA integrity_check`, and gzips it to `/var/backups/ekido/db/jobs-<stamp>.db.gz`.
+1. If `/etc/ekido/database.env` sets `DATABASE_URL` starting with `postgresql`, dumps the whole `ekido` database with `pg_dump --format=custom` to `/var/backups/ekido/db/ekido-<stamp>.pgdump`, reads all of it back with `pg_restore`, and writes its checksum to `<file>.sha256`. Otherwise, takes a consistent SQLite snapshot with the online backup API, runs `PRAGMA integrity_check`, and gzips it to `/var/backups/ekido/db/jobs-<stamp>.db.gz`.
 2. Copies any new checkpoint artifacts to `/var/backups/ekido/artifacts/` (content-addressed, never changed).
 3. If `/etc/ekido/backup.env` sets `BACKUP_S3_BUCKET`, copies the snapshot and new artifacts to that private S3 bucket (`ekido-backups-<account>`, encrypted, all public access blocked).
 
@@ -139,6 +139,7 @@ Alembic migrations in `apps/coordinator/alembic` and `apps/platform/alembic` own
 ```bash
 sudo install -d -m 700 /root/restore
 sudo sh -c 'aws s3 cp s3://<bucket>/db/ekido-<stamp>.pgdump - | cat > /root/restore/ekido.pgdump'
+sudo sh -c 'aws s3 cp s3://<bucket>/db/ekido-<stamp>.pgdump.sha256 - | cat > /root/restore/ekido.pgdump.sha256'
 ```
 
 - **Drill** (safe on a running server): `sudo /opt/ekido-ops/ekido-restore.sh /root/restore/ekido.pgdump` restores into a scratch database, lists the tables whose row counts differ from the live ones, and removes the scratch database again.

@@ -27,7 +27,12 @@ counts() {
     while IFS= read -r query; do sql "$1" "$query" < /dev/null; done
 }
 
-pg_restore --list "$DUMP" > /dev/null || { echo "this file is not a readable Postgres dump"; exit 1; }
+if [ -s "$DUMP.sha256" ]; then
+  [ "$(sha256sum < "$DUMP" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$DUMP.sha256")" ] || { echo "this file is damaged: it does not match $DUMP.sha256"; exit 1; }
+else
+  echo "WARNING: no $DUMP.sha256, so a cut-off or damaged file may go unnoticed. Compare the row counts below with care."
+fi
+pg_restore --file=/dev/null "$DUMP" || { echo "this file is not a readable Postgres dump"; exit 1; }
 for role in ekido_coordinator ekido_platform; do
   [ "$(sql postgres "SELECT 1 FROM pg_roles WHERE rolname = '$role'")" = 1 ] || { echo "the login $role is missing: run postgres.sh first"; exit 1; }
 done
