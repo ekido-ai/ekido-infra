@@ -1,15 +1,10 @@
 {
   "_about": "What live runs: exact commits, moved only by a reviewed promotion (tools/promote.py). Same checks and file map as deploy.json.",
-  "_promoted_from": {
-    "release": null,
-    "environment": "main branches; there is no staging server",
-    "deployed_at": null
-  },
   "repos": [
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "9c654dd2af1d7ab02ecb97c65e9118d9e8fa1df3",
+      "ref": "8bb3838f765b8f5cb28e68c02b6b726a19f34810",
       "checks": [
         "Scripts"
       ],
@@ -35,7 +30,7 @@
     {
       "name": "coordinator",
       "repo": "ekido-ai/ekido-coordinator",
-      "ref": "13ac08cfe3bb1cc4df11b93ce55b4ad7611557f1",
+      "ref": "b89f0b95b267e82d4b87882e8a0ba68dbaff875e",
       "checks": [
         "Python (coordinator)",
         "Postgres"
@@ -54,7 +49,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "b036d77909c0e07923b72fc7e8b8f2cbcc3b362d",
+      "ref": "93d5e4080e271c928dcc7c324a06096c7d7bdd2f",
       "checks": [
         "Python (platform)",
         "Postgres"
@@ -69,7 +64,7 @@
     {
       "name": "workers",
       "repo": "ekido-ai/ekido-workers",
-      "ref": "fdbb8ff87441662a67a7f08512e2e87ab1e1cb66",
+      "ref": "a9b2b12259511769ee8273998cae61fffa1c12da",
       "checks": [
         "Python (agent)",
         "Python (runtime)",
@@ -93,7 +88,7 @@
     {
       "name": "inference",
       "repo": "ekido-ai/ekido-inference",
-      "ref": "37aea3148eb43f89d2eb759e9d0f6b6247c73236",
+      "ref": "24a314e12d21a3c9a33c0d504801be0277de7a3c",
       "checks": [
         "Inference (Rust)"
       ],
@@ -115,7 +110,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "3fad78b1f0babea7631f089e20ea9e1b4bf15d6a",
+      "ref": "bd49b4d54e6cb337d877e6a51fa06c63838232ae",
       "checks": [
         "Web app"
       ],
