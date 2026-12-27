@@ -25,9 +25,9 @@ class VerifierDeploy(unittest.TestCase):
         self.assertIn("systemctl is-enabled", script)  # a verifier unit not enabled here is not "down"
         self.assertIn("no final check can finish", script)
 
-    def test_the_runbook_has_the_verifier_host_section_and_says_what_it_does_not_know(self):
+    def test_the_runbook_says_where_the_verifiers_run_and_never_twice(self):
         text = (SERVER.parent / "RUNBOOK.md").read_text(encoding="utf-8")
-        for needle in ("## The verifier host", "ekido-livecheck@1", "deploy.live.json", "verifier host must be updated first", "not run on that host"):
+        for needle in ("## Where the verifiers run", "`ekido-verifier@1`", "Never run two copies at once", "/verifiers/status"):
             self.assertIn(needle, text)
 
 

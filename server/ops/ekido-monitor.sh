@@ -29,7 +29,7 @@ else
 fi
 SITE_HOST=ekido.xyz
 API_HOST=api.ekido.xyz
-[ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # A staging server sets its own names here.
+[ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # Host names, if they differ from the defaults.
 for url in "https://$SITE_HOST/" "https://$API_HOST/sepolia/healthz"; do
   c=$(curl -s -o /dev/null -m 15 -w '%{http_code}' "$url"); [ "$c" = "200" ] || problems+=("$url answered $c")
 done

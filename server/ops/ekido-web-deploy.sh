@@ -76,7 +76,7 @@ deploy() {
 }
 SITE_HOST=ekido.xyz
 API_HOST=api.ekido.xyz
-[ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # A staging server sets its own names here.
+[ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # Host names, if they differ from the defaults.
 deploy /opt/ekido/web ekido-web \
   NEXT_PUBLIC_COORDINATOR_URL="https://$SITE_HOST/sepolia" \
   "NEXT_PUBLIC_COORDINATOR_WS=wss://$SITE_HOST/sepolia/ws/jobs/{job}" \

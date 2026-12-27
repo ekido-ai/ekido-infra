@@ -137,8 +137,9 @@ for u in ekido-coordinator ekido-platform ekido-inference ekido-web ekido-verifi
 
 echo "== HTTPS"
 # Without the DNS records every certificate request fails, and Let's Encrypt limits failed requests. So Caddy waits for them.
-here=1
-for host in $SITE $API; do [ "$(getent ahostsv4 "$host" | awk 'NR==1{print $1}')" = "$MY_IP" ] || { here=0; echo "$host does not point to $MY_IP yet"; }; done
+# It asks the domain's own nameserver, as the certificate authority does: AWS's cache can keep an old address for an hour.
+here=1; dns=$(dig +short +time=5 SOA "$SITE" | awk 'NR==1{print $1}')
+for host in $SITE $API; do [ -n "$dns" ] && [ "$(dig +short +time=5 "@$dns" "$host" A | tail -1)" = "$MY_IP" ] || { here=0; echo "$host does not point to $MY_IP yet"; }; done
 if [ $here = 1 ]; then
   systemctl enable --now caddy; systemctl restart caddy
   echo "Next: check https://$API/sepolia/readyz, then: systemctl start ekido-smoke-provider ekido-autodeploy.timer"

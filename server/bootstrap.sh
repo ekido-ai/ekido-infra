@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds the Ekido Base Sepolia server on a fresh Ubuntu 24.04 instance from the release in ekido-infra's deploy.json
+# Builds the Ekido Base Sepolia server on a fresh Ubuntu 24.04 instance from the release in ekido-infra's deploy.live.json
 # (every Ekido repo pinned to a commit; see ops/ekido-release.sh). Run as root, for example through SSM (no SSH):
-#   bash bootstrap.sh              # deploy.json on ekido-infra main
-#   bash bootstrap.sh <infra-sha>  # deploy.json at one ekido-infra commit
+#   bash bootstrap.sh              # deploy.live.json on ekido-infra main
+#   bash bootstrap.sh <infra-sha>  # deploy.live.json at one ekido-infra commit
 #
 # Layout: the coordinator, two verifiers and the smoke provider run from /opt/ekido, the dashboard from /opt/ekido/web,
 # Caddy in front, and the auto-deploy, backup, monitor and retention timers from /opt/ekido-ops. The units are
@@ -39,7 +39,7 @@ if ! command -v caddy >/dev/null; then
 fi
 command -v aws >/dev/null || snap install aws-cli --classic   # used by ekido-backup.sh for S3
 
-echo "== source: the release in $INFRA_REPO deploy.json ($INFRA_REF)"
+echo "== source: the release in $INFRA_REPO deploy.live.json ($INFRA_REF)"
 SRC=$(mktemp -d); RELEASE_LIB=$(mktemp); trap 'rm -rf "$SRC" "$RELEASE_LIB"' EXIT
 if [[ "$INFRA_REF" =~ ^[0-9a-f]{40}$ ]]; then INFRA_SHA=$INFRA_REF
 else INFRA_SHA=$(git ls-remote "https://github.com/$INFRA_REPO" "refs/$INFRA_REF" | cut -f1); fi
@@ -76,7 +76,7 @@ install -m 0755 /var/cache/ekido-inference-build/release/ekido-inference /opt/ek
 echo "== dashboard"
 SITE_HOST=ekido.xyz
 API_HOST=api.ekido.xyz
-[ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # A staging server sets its own names here.
+[ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # Host names, if they differ from the defaults.
 mkdir -p "$WEB"
 rsync -a --delete --exclude node_modules --exclude .next "$SRC/apps/web-combined/" "$WEB/"
 chown -R ekido:ekido "$WEB"

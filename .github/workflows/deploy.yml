@@ -1,15 +1,14 @@
 name: Deploy
 
-# The server deploys itself: every 5 minutes it pins each repo in deploy.json to its newest green commit
-# (server/ops/ekido-autodeploy.sh). GitHub holds no credential for it. This workflow waits for that deploy, then
-# confirms the live site runs this repo's commit and is healthy. Other Ekido repos call it (workflow_call), so a
-# merge in any repo shows when it is live.
+# The server deploys itself: every 5 minutes it installs the exact commits listed in deploy.live.json on main
+# (server/ops/ekido-autodeploy.sh). GitHub holds no credential for it. When a promotion is merged, this workflow waits
+# until the live site reports those commits, then checks that it is healthy.
 
 on:
   push:
     branches: [main]
+    paths: [deploy.live.json]
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
@@ -27,22 +26,19 @@ jobs:
       name: production
       url: https://ekido.xyz
     steps:
-      - name: Wait for the server to deploy this commit
-        env:
-          SHA: ${{ github.sha }}
-          REPO: ${{ github.repository }}
+      - uses: actions/checkout@v7
+      - name: Wait for the server to run the commits in deploy.live.json
         run: |
+          want=$(jq -cS '.repos | map({key: .repo, value: .ref}) | from_entries' deploy.live.json)
           for i in $(seq 1 100); do
             v=$(curl -fsS --max-time 20 https://api.ekido.xyz/deploy/version.json || echo '{}')
-            live=$(jq -r --arg r "$REPO" '.repos[$r] // ""' <<<"$v")
-            failed=$(jq -r --arg r "$REPO" '.failed_repos[$r] // ""' <<<"$v")
-            if [ "$live" = "$SHA" ]; then
+            if [ "$(jq -cS '.repos // {}' <<<"$v")" = "$want" ]; then
               echo "Live: $(jq -c . <<<"$v")"; exit 0
             fi
-            if [ "$failed" = "$SHA" ]; then
-              echo "::error::The server refused the release with this commit: $(jq -r '.failed_reason' <<<"$v")"; exit 1
+            if [ "$(jq -cS '.failed_repos // {}' <<<"$v")" = "$want" ]; then
+              echo "::error::The server refused this release: $(jq -r '.failed_reason' <<<"$v")"; exit 1
             fi
-            echo "Attempt $i: live is ${live:0:7}, waiting for ${SHA:0:7}"
+            echo "Attempt $i: live still runs $(jq -r '.sha // "nothing we can read"' <<<"$v")"
             sleep 30
           done
           echo "::error::Not deployed within 50 minutes"; exit 1
