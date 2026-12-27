@@ -1168,6 +1168,62 @@ class CustomerMoneyStory(unittest.TestCase):
         self.assertEqual(other.json_req("GET", f"/v1/orgs/{other_org_id}/jobs")[1], [])
         self.assertEqual(other.json_req("GET", f"/v1/orgs/{other_org_id}/models")[1], [])
 
+    def test_6_delete_my_data_erases_only_my_job(self) -> None:
+        artifacts = self.root / "artifacts"
+        quarantine = self.root / "artifacts-quarantine"
+
+        def settled_job(tag: str) -> tuple[CustomerSession, str, Path]:
+            ctx = self.new_customer_and_order(tag)
+            self.pay_order(ctx)
+            client = ctx["client"]
+            status, started, _ = client.json_req("POST", f"/v1/orgs/{ctx['org_id']}/jobs", {"quote_id": ctx["quote"]["quote_id"]})
+            self.assertEqual(status, 201, started)
+            job_id = started["job_id"]
+            self.wait_for(lambda: self.coord_state(job_id) == "SETTLED", f"{tag} job to settle", timeout=30)
+            digest = ctx["dataset"]["sha256"]
+            path = artifacts / digest[:2] / digest
+            self.assertEqual(sha256_hex(path.read_bytes()), digest)
+            return client, job_id, path
+
+        client, job_id, train = settled_job("erase")
+        _, _, other = settled_job("keep")
+        self.assertNotEqual(train, other)
+        # Leave a dated copy so the quarantine check exercises a real deletion.
+        day = quarantine / "20250101"
+        day.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(train, day / train.name)
+
+        # Replay the original cookie even though DELETE clears it in the browser.
+        headers = {"Cookie": "; ".join(f"{c.name}={c.value}" for c in client.jar)}
+        status, me = http_json("GET", f"{self.platform_base}/v1/me", headers=headers)
+        self.assertEqual(status, 200, me)
+        status, body, _ = client.json_req("DELETE", "/v1/me")
+        self.assertEqual(status, 202, body)
+        self.assertEqual(body["status"], "SCHEDULED")
+
+        env = {
+            **os.environ,
+            "PYTHONPATH": COORDINATOR_PYTHONPATH,
+            "DATABASE_URL": f"sqlite:///{self.coordinator_db.as_posix()}",
+            "PLATFORM_URL": self.platform_base,
+            "INTERNAL_TOKEN": self.internal_token,
+            "ARTIFACT_DIR": str(artifacts),
+            "ARTIFACT_S3_BUCKET": "",
+        }
+        for expected_done in (1, 0):
+            result = subprocess.run(
+                [sys.executable, "-m", "ekido_coordinator.erasure_worker", "--once"],
+                env=env, cwd=self.root, check=True, stdout=subprocess.PIPE, timeout=30,
+            )
+            self.assertFalse(train.exists(), train)
+            self.assertEqual(list(quarantine.rglob(train.name)), [])
+            self.assertEqual(sha256_hex(other.read_bytes()), other.name)
+            rows = self.read_platform_db("SELECT status FROM deletion_requests WHERE user_id = ?", (me["user_id"],))
+            self.assertEqual(rows, [("DONE",)])
+            self.assertEqual(http_json("GET", f"{self.platform_base}/v1/me", headers=headers)[0], 401)
+            self.assertEqual(http_json("GET", f"{self.coordinator_base}/jobs/{job_id}/model")[0], 410)
+            self.assertEqual(json.loads(result.stdout), {"done": expected_done, "retry": 0, "skipped": 0})
+
 
 if __name__ == "__main__":
     unittest.main()
