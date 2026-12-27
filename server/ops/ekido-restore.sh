@@ -21,10 +21,12 @@ NEW="ekido_restore_$STAMP"
 SERVICES=(ekido-coordinator ekido-platform)
 pg() { runuser -u postgres -- "$@"; }
 sql() { pg psql -X -v ON_ERROR_STOP=1 -tA -d "$1" -c "$2"; }
-# One line per table: schema.table rows
+# One line per table: schema.table rows. \gexec runs each query that the first one writes.
 counts() {
-  sql "$1" "SELECT format('SELECT %L || count(*) FROM %I.%I', schemaname || '.' || tablename || ' ', schemaname, tablename) FROM pg_tables WHERE schemaname IN ('coordinator', 'platform') ORDER BY 1" |
-    while IFS= read -r query; do sql "$1" "$query" < /dev/null; done
+  pg psql -X -v ON_ERROR_STOP=1 -tA -d "$1" <<'SQL'
+SELECT format('SELECT %L || count(*) FROM %I.%I', schemaname || '.' || tablename || ' ', schemaname, tablename)
+FROM pg_tables WHERE schemaname IN ('coordinator', 'platform') ORDER BY schemaname, tablename \gexec
+SQL
 }
 
 if [ -s "$DUMP.sha256" ]; then

@@ -37,8 +37,10 @@ data() {  # data <service> seed|check: as that service, with its own login
 root_sql() { ( cd /; as_root runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -tA -d "$1" -c "$2" ); }
 # Every row of every table of both services, as one line per table: rows and a hash of all their contents.
 fingerprint() {
-  root_sql "$1" "SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(t::text, chr(10) ORDER BY t::text), %L)) FROM %I.%I t', schemaname || '.' || tablename, '', schemaname, tablename) FROM pg_tables WHERE schemaname IN ('coordinator', 'platform') ORDER BY 1" |
-    while IFS= read -r q; do root_sql "$1" "$q" < /dev/null; done
+  ( cd /; as_root runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -tA -d "$1" ) <<'SQL'
+SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(t::text, chr(10) ORDER BY t::text), %L)) FROM %I.%I t', schemaname || '.' || tablename, '', schemaname, tablename)
+FROM pg_tables WHERE schemaname IN ('coordinator', 'platform') ORDER BY schemaname, tablename \gexec
+SQL
 }
 data coordinator seed
 data platform seed
