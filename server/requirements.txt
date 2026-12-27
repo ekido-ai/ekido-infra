@@ -84,18 +84,3 @@ fpdf2==2.9.0
 fonttools==4.69.1
 pillow==13.0.0
 redis==6.4.0
-# Google Cloud KMS, for JOB_KEY_WRAP=gcp-kms (ekido-core v0.4.7).
-google-cloud-kms==3.19.0
-google-api-core==2.46.2
-google-auth==2.63.7
-googleapis-common-protos==1.76.0
-grpc-google-iam-v1==0.14.6
-grpcio==1.86.1
-grpcio-status==1.86.1
-proto-plus==1.29.0
-protobuf==7.37.1
-pyasn1==0.6.5
-pyasn1_modules==0.4.2
-cryptography==51.0.1
-cffi==2.1.1
-pycparser==3.12

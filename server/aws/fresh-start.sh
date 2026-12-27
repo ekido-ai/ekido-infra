@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Starts Ekido on a new Google Cloud server with an EMPTY database. Run as root on the server, from a copy of this repo, after
+# Starts Ekido on a server in a new AWS account with an EMPTY database. Run as root on the server, from a copy of this repo, after
 # create.sh (all three parts) and bootstrap.sh:
-#   bash server/gcp/fresh-start.sh
-#   ALLOW_MISSING=1 bash server/gcp/fresh-start.sh    # start without email or payments while their secrets are not typed in yet
-# To bring back an old database instead, follow "Restoring" in the RUNBOOK after this.
+#   bash server/aws/fresh-start.sh
+#   ALLOW_MISSING=1 bash server/aws/fresh-start.sh    # start without email or payments while their secrets are not typed in yet
+# If there is an old backup, use restore.sh instead.
 #
-# Safe to run again: settings are written again from Secret Manager (so this is also how a changed secret reaches the server), and
+# Safe to run again: settings are written again from Parameter Store (so this is also how a changed secret reaches the server), and
 # the database, the generated tokens and the passwords are kept. No secret is printed or passed as an argument.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,16 +23,19 @@ RPC=https://sepolia.base.org
 [ -x "$PY" ] || { echo "run bootstrap.sh first"; exit 1; }
 [ "$(cat /etc/ekido/environment 2>/dev/null)" = live ] || { echo "write 'live' to /etc/ekido/environment before bootstrap.sh, so the server follows deploy.live.json"; exit 1; }
 
-meta() { curl -fsS --max-time 10 -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/$1"; }
-PROJECT=$(meta project/project-id) || { echo "this is not a Google Cloud server"; exit 1; }
-REGION=$(meta instance/zone | sed 's#.*/##; s/-[a-z]$//')
-MY_IP=$(meta instance/network-interfaces/0/access-configs/0/external-ip)
-BUCKET=$PROJECT-backups
-KMS_KEY=projects/$PROJECT/locations/$REGION/keyRings/ekido/cryptoKeys/ekido-data
+TOKEN=$(curl -fsS --max-time 10 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 300' http://169.254.169.254/latest/api/token) || { echo "this is not an AWS server"; exit 1; }
+meta() { curl -fsS --max-time 10 -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/$1"; }
+REGION=$(meta meta-data/placement/region)
+MY_IP=$(meta meta-data/public-ipv4)
+ACCOUNT=$(meta dynamic/instance-identity/document | jq -r .accountId)
+BUCKET=ekido-backups-$ACCOUNT
+KMS_KEY=alias/ekido-data
+export AWS_DEFAULT_REGION=$REGION AWS_PAGER=""
+PATH=$PATH:/snap/bin
 
-# The access token reaches curl on stdin, so it is never visible in the process list.
-google() { meta instance/service-accounts/default/token | jq -r '"Authorization: Bearer " + .access_token' | curl -fsS --max-time 20 -H @- "$1"; }
-secret() { google "https://secretmanager.googleapis.com/v1/projects/$PROJECT/secrets/$1/versions/latest:access" 2>/dev/null | jq -r .payload.data | base64 -d | tr -d '\r\n '; }
+# The snap-packaged AWS CLI writes nothing when its output goes straight to a file, so it is always read through a pipe.
+# create.sh stores "unset" until someone types the real value.
+secret() { aws ssm get-parameter --name "/ekido/server/$1" --with-decryption --query Parameter.Value --output text 2>/dev/null | tr -d '\r\n ' | sed 's/^unset$//'; }
 
 echo "== swap"
 if [ ! -f /swapfile ]; then
@@ -43,7 +46,7 @@ swapon --show=NAME --noheadings | grep -qx /swapfile || swapon /swapfile
 
 echo "== escrow ABI"
 install -d "$APP/contracts/out/GPUChainEscrow.sol"
-google "https://storage.googleapis.com/storage/v1/b/$BUCKET/o/setup%2FGPUChainEscrow.json?alt=media" > "$APP/contracts/out/GPUChainEscrow.sol/GPUChainEscrow.json"
+aws s3 cp "s3://$BUCKET/setup/GPUChainEscrow.json" - | cat > "$APP/contracts/out/GPUChainEscrow.sol/GPUChainEscrow.json"
 jq -e '.abi | length > 0' "$APP/contracts/out/GPUChainEscrow.sol/GPUChainEscrow.json" >/dev/null
 
 echo "== secrets"
@@ -60,7 +63,7 @@ for name in smtp-password razorpay-key-id razorpay-key-secret razorpay-webhook-s
 done
 if [ ${#missing[@]} -gt 0 ]; then
   echo "no value yet for: ${missing[*]}"
-  [ "${ALLOW_MISSING:-0}" = 1 ] || { echo "type them in Secret Manager, or run with ALLOW_MISSING=1"; exit 1; }
+  [ "${ALLOW_MISSING:-0}" = 1 ] || { echo "type them in Parameter Store, or run with ALLOW_MISSING=1"; exit 1; }
 fi
 case "${S[razorpay-key-id]}" in ''|rzp_test_*) ;; *) echo "razorpay-key-id is not a test key: only test mode is allowed"; exit 1 ;; esac
 
@@ -76,7 +79,7 @@ VERIFIERS="$(address verifier-1-key),$(address verifier-2-key)"
     "VERIFIER_ADDRESSES=$VERIFIERS" VERIFIER_QUORUM=2 PROTOCOL_FEE_BPS=800 "PROTOCOL_FEE_RECIPIENT=$FEE_RECIPIENT" \
     INDEX_ENABLED=true "INDEX_ADDRESSES=$ESCROW,$REGISTRY" INDEX_FROM_BLOCK=55622043 \
     PUBLIC_READ=true "CORS_ORIGINS=[\"https://$SITE\"]" PLATFORM_URL=http://127.0.0.1:8010 \
-    JOB_KEY_WRAP=gcp-kms "KMS_KEY_ID=$KMS_KEY"
+    JOB_KEY_WRAP=kms "KMS_KEY_ID=$KMS_KEY" "KMS_REGION=$REGION"
   printf 'COORDINATOR_PRIVATE_KEY=%s\nAPI_TOKEN=%s\nPLATFORM_INTERNAL_TOKEN=%s\n' "${S[coordinator-private-key]}" "$API_TOKEN" "$INTERNAL_TOKEN"
 } > /etc/ekido/coordinator.env
 
@@ -94,15 +97,16 @@ VERIFIERS="$(address verifier-1-key),$(address verifier-2-key)"
 for n in 1 2; do
   printf 'VERIFIER_KEY=%s\nVERIFIER_RPC_URL=%s\nVERIFIER_CHAIN_ID=84532\nVERIFIER_ESCROW_ADDRESS=%s\n' "${S[verifier-$n-key]}" "$RPC" "$ESCROW" > "/etc/ekido/verifier-$n.env"
 done
-printf 'BACKUP_GCS_BUCKET=%s\n' "$BUCKET" > /etc/ekido/backup.env
+printf 'BACKUP_S3_BUCKET=%s\n' "$BUCKET" > /etc/ekido/backup.env
+printf 'ARTIFACT_S3_BUCKET=%s\nARTIFACT_S3_REGION=%s\n' "ekido-checkpoints-$ACCOUNT" "$REGION" > /etc/ekido/storage.env   # checkpoints go straight to S3
 unset S API_TOKEN INTERNAL_TOKEN
 umask 022
 
-echo "== a real lock and unlock with Google KMS"
-KMS_KEY="$KMS_KEY" "$PY" - <<'PY'
+echo "== a real lock and unlock with KMS"
+KMS_KEY="$KMS_KEY" KMS_REGION="$REGION" "$PY" - <<'PY'
 import os
 from ekido_core import jobkeys
-wrapper, key = jobkeys.GcpKmsWrapper.from_google(os.environ["KMS_KEY"]), jobkeys.create_job_key()
+wrapper, key = jobkeys.KmsWrapper.from_boto3(region_name=os.environ["KMS_REGION"], key_id=os.environ["KMS_KEY"]), jobkeys.create_job_key()
 wrapped = jobkeys.wrap_job_key(key, "fresh-start-check", wrapper)
 assert jobkeys.unwrap_job_key(wrapped, "fresh-start-check", wrapper).identity == key.identity
 try:
