@@ -26,6 +26,11 @@ jobs:
           body=$(curl -sS --max-time 20 --retry 2 --retry-delay 10 https://api.ekido.xyz/sepolia/readyz)
           echo "$body" | jq -c '{status, failing: [.checks | to_entries[] | select(.value.ok | not) | {(.key): .value.detail}]}'
           echo "$body" | jq -e '.status == "ready"' >/dev/null
+      - name: Accounts and payments answer
+        run: |
+          # Without a session the Platform itself answers 401. If it is down, Caddy answers 502.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --retry 2 --retry-delay 10 https://api.ekido.xyz/sepolia/v1/me)
+          echo "/v1/me $code"; [ "$code" = 401 ]
       - name: Site pages answer
         run: |
           for p in / /chain /provide; do

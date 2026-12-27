@@ -5,13 +5,21 @@ set -u
 OUT=/var/lib/ekido-monitor
 mkdir -p "$OUT"
 problems=()
-ready=$(curl -s -m 15 -w '\n%{http_code}' http://127.0.0.1:8003/readyz)
-code=${ready##*$'\n'}; body=${ready%$'\n'*}
-[ "$code" = "200" ] || problems+=("coordinator readyz $code: $(echo "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(", ".join(f"{k}: {v[\"detail\"]}" for k,v in d["checks"].items() if not v["ok"]))' 2>/dev/null || echo unreachable)")
-for svc in ekido-coordinator ekido-verifier@1 ekido-verifier@2 ekido-web ekido-smoke-provider caddy; do
+for service in coordinator:8003 platform:8010; do
+  ready=$(curl -s -m 15 -w '\n%{http_code}' "http://127.0.0.1:${service#*:}/readyz")
+  code=${ready##*$'\n'}; body=${ready%$'\n'*}
+  [ "$code" = "200" ] || problems+=("${service%:*} readyz $code: $(printf '%s' "$body" | python3 -c 'import json,sys; print(", ".join(k + ": " + str(v["detail"]) for k, v in json.load(sys.stdin)["checks"].items() if not v["ok"]))' 2>/dev/null || echo "no answer it can read")")
+done
+for svc in ekido-coordinator ekido-platform ekido-verifier@1 ekido-verifier@2 ekido-web ekido-inference ekido-smoke-provider caddy; do
   # A verifier unit that is not enabled here runs on another host (live's verifiers moved, ekido-internal#193): the poll check below covers them.
-  case "$svc" in ekido-verifier@*) systemctl is-enabled --quiet "$svc" 2>/dev/null || continue ;; esac
+  case "$svc" in ekido-verifier@*|ekido-inference) systemctl is-enabled --quiet "$svc" 2>/dev/null || continue ;; esac
   systemctl is-active --quiet "$svc" || problems+=("service $svc is $(systemctl is-active "$svc")")
+done
+# Work that runs on a timer: a failed run stays failed until the next good one. A timer this server does not have is not a problem.
+for task in ekido-backup ekido-retention ekido-erasure; do
+  systemctl is-enabled --quiet "$task.timer" 2>/dev/null || continue
+  systemctl is-active --quiet "$task.timer" || problems+=("$task.timer is enabled but not running")
+  ! systemctl is-failed --quiet "$task.service" || problems+=("the last run of $task failed: journalctl -u $task")
 done
 # Are a quorum of verifiers polling, wherever they run? Two bad reads in a row (this run and the last), so a coordinator restart, after which
 # nobody has polled yet, does not alert. A coordinator that does not know the route (older code) is not counted as a problem.
