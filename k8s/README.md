@@ -2,6 +2,8 @@
 
 Plain Kustomize manifests for running Ekido in namespace `ekido`. No Helm charts, no secrets, and no cluster-specific settings in `base`.
 
+The live server does **not** run on Kubernetes yet; it runs systemd services (see [`../RUNBOOK.md`](../RUNBOOK.md)).
+
 ## What is here
 
 - `k8s/base/` — cluster-neutral resources:
@@ -117,7 +119,7 @@ Add these in `k8s/overlays/live` once the ingress controller is chosen:
 
 ## Open items
 
-- Choose cluster target (k3s on the 2 vCPU / 8 GB host vs managed cluster) and patch `storageClassName`, `ingressClassName`, `tls`, ingress-controller namespace in `NetworkPolicy`, and tight Postgres/Valkey `ipBlock` CIDRs in `k8s/overlays/live`.
+- Choose the cluster target and patch `storageClassName`, `ingressClassName`, `tls`, ingress-controller namespace in `NetworkPolicy`, and tight Postgres/Valkey `ipBlock` CIDRs in `k8s/overlays/live`.
 - `ekido-inference` (`src/gateway.rs`) and `ekido-platform` (`v1_inference_authority.py`) reject non-loopback URLs for `EKIDO_INFERENCE_AUTHORITY_URL` and `engine_url`. Until changed (or co-located in one pod), inference stays unconfigured (`/healthz` 200, `/readyz` 503).
 - Coordinator `caller_ip` and `RateLimiter` only trust `X-Forwarded-For` from loopback; behind a Kubernetes Ingress controller, traffic arrives from the ingress pod IP, so all clients may share one rate-limit bucket until proxy handling is updated.
 - The coordinator needs a ConfigMap `ekido-contracts` with the escrow's public ABI, made once per cluster from the file on the present server: `kubectl -n ekido create configmap ekido-contracts --from-file=GPUChainEscrow.json=<path>`.
