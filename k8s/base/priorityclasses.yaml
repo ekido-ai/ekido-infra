@@ -1,0 +1,17 @@
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ekido-critical
+value: 1000000
+globalDefault: false
+preemptionPolicy: PreemptLowerPriority
+description: "Coordinator and request-serving services; must never be starved by verifiers."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: ekido-low
+value: 100
+globalDefault: false
+preemptionPolicy: Never
+description: "CPU-heavy verifiers; scheduled below core services and never preempt them."

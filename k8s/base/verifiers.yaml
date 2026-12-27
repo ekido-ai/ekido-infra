@@ -1,0 +1,157 @@
+# Two separate verifier Deployments with separate ServiceAccounts, Secrets and state volumes.
+# Each holds a unique signing key and signed verdict/report state; never run two copies of the same one.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ekido-verifier-1
+  namespace: ekido
+  labels:
+    app.kubernetes.io/name: ekido-verifier-1
+    app.kubernetes.io/component: verifier
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-verifier-1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ekido-verifier-1
+        app.kubernetes.io/component: verifier
+    spec:
+      serviceAccountName: ekido-verifier-1
+      automountServiceAccountToken: false
+      priorityClassName: ekido-low
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: verifier
+          image: ghcr.io/ekido-ai/ekido-verifier:0000000000000000000000000000000000000000
+          command:
+            - python
+            - -m
+            - ekido_verifier.worker
+          args:
+            - --coordinator
+            - http://ekido-coordinator:8003
+            - --device
+            - cpu
+          env:
+            - name: VERIFIER_STATE_DIR
+              value: /data
+            - name: HF_HOME
+              value: /data/huggingface
+          envFrom:
+            - secretRef:
+                name: ekido-verifier-1-env
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          # Low CPU request (low cgroup weight) and hard cap so verifiers cannot starve the coordinator.
+          resources:
+            # No CPU limit: the low request already gives way to other pods, and a limit would only slow the check.
+            # Memory: a real check peaked at 3.3 GB on 27 Dec 2026.
+            requests:
+              cpu: 50m
+              memory: 1536Mi
+            limits:
+              memory: 3584Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: ekido-verifier-1-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ekido-verifier-2
+  namespace: ekido
+  labels:
+    app.kubernetes.io/name: ekido-verifier-2
+    app.kubernetes.io/component: verifier
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-verifier-2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ekido-verifier-2
+        app.kubernetes.io/component: verifier
+    spec:
+      serviceAccountName: ekido-verifier-2
+      automountServiceAccountToken: false
+      priorityClassName: ekido-low
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: verifier
+          image: ghcr.io/ekido-ai/ekido-verifier:0000000000000000000000000000000000000000
+          command:
+            - python
+            - -m
+            - ekido_verifier.worker
+          args:
+            - --coordinator
+            - http://ekido-coordinator:8003
+            - --device
+            - cpu
+          env:
+            - name: VERIFIER_STATE_DIR
+              value: /data
+            - name: HF_HOME
+              value: /data/huggingface
+          envFrom:
+            - secretRef:
+                name: ekido-verifier-2-env
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          # Low CPU request (low cgroup weight) and hard cap so verifiers cannot starve the coordinator.
+          resources:
+            # No CPU limit: the low request already gives way to other pods, and a limit would only slow the check.
+            # Memory: a real check peaked at 3.3 GB on 27 Dec 2026.
+            requests:
+              cpu: 50m
+              memory: 1536Mi
+            limits:
+              memory: 3584Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: ekido-verifier-2-data
+        - name: tmp
+          emptyDir: {}
