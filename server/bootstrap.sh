@@ -9,7 +9,8 @@
 # infra/server/systemd/ekido-*.
 #
 # Not done here, on purpose:
-#   - secrets: /etc/ekido/coordinator.env, verifier-{1,2}.env and backup.env are placed by restore.sh;
+#   - secrets: /etc/ekido/coordinator.env, verifier-{1,2}.env and backup.env are placed by restore.sh (AWS, from an old
+#     backup) or gcp/fresh-start.sh (Google Cloud, with an empty database);
 #   - data: /var/lib/ekido-coordinator (jobs.db, artifacts) is restored separately;
 #   - the escrow ABI under /opt/ekido/contracts/out is copied from the build that deployed the contract;
 #   - starting services: done once the secrets and data are in place.
@@ -36,7 +37,11 @@ if ! command -v caddy >/dev/null; then
   apt-get update -q
   apt-get install -y -q caddy
 fi
-command -v aws >/dev/null || snap install aws-cli --classic   # used by ekido-backup.sh for S3
+# ekido-backup.sh copies backups off the server with the cloud's own tool. Google's Ubuntu images come with gcloud.
+case "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" in
+  Google*) command -v gcloud >/dev/null || [ -x /snap/bin/gcloud ] || snap install google-cloud-cli --classic ;;
+  *) command -v aws >/dev/null || snap install aws-cli --classic ;;
+esac
 
 echo "== source: the release in $INFRA_REPO deploy.json ($INFRA_REF)"
 SRC=$(mktemp -d); RELEASE_LIB=$(mktemp); trap 'rm -rf "$SRC" "$RELEASE_LIB"' EXIT

@@ -2,6 +2,33 @@
 
 How the hosted Base Sepolia network is run, checked, backed up and restored. Everything here is a test network with test USDC.
 
+## Moving to Google Cloud (December 2026)
+
+The AWS servers have not answered since 12 December 2026. The network is being set up again on Google Cloud, on one server, with the same domain, escrow and wallets and an **empty database**. Until that server runs, read the AWS parts below as history. Where the two differ:
+
+| | AWS (old) | Google Cloud (new) |
+|---|---|---|
+| Server | `m7i-flex.large`, `ap-south-1` | `e2-standard-4`, 60 GB disk, `asia-south1-a`, named `ekido-server` |
+| Getting in | SSM | `gcloud compute ssh ekido-server --project <id> --zone asia-south1-a --tunnel-through-iap` |
+| Secrets, source of truth | SSM Parameter Store | Secret Manager |
+| Job keys | `JOB_KEY_WRAP=kms` | `JOB_KEY_WRAP=gcp-kms`, `KMS_KEY_ID` = the key's full name |
+| Backups | `BACKUP_S3_BUCKET` | `BACKUP_GCS_BUCKET` (`<project>-backups`) |
+| Checkpoint files | S3, direct | on the server's disk (no `storage.env`) |
+| Verifiers | on their own host | `@1` and `@2` on this server. Never run the old copies at the same time: they use the same keys |
+
+**Setting it up**, from an operator machine signed in with `gcloud auth login` (add `DRY_RUN=1` to see the commands first):
+
+1. `PROJECT=<id> BILLING_ACCOUNT=<id> bash server/gcp/create.sh base`: project, budget alert, network, KMS key, backup bucket, empty secrets. The alert only sends an email; it does not stop spending.
+2. `PROJECT=<id> bash server/gcp/create.sh secrets <.env> <GPUChainEscrow.json>`: the wallet keys and the escrow ABI.
+3. Type the other secrets in the console (Security, Secret Manager): `smtp-password`, `razorpay-key-id`, `razorpay-key-secret`, `razorpay-webhook-secret`, and `admin-emails` (comma-separated).
+4. `PROJECT=<id> bash server/gcp/create.sh server`: the fixed IP and the server. Billing for them starts here.
+5. On the server, as root: `install -d /etc/ekido && echo live > /etc/ekido/environment`, clone this repo, then `bash server/bootstrap.sh` and `bash server/gcp/fresh-start.sh`. `deploy.live.json` must already point at ekido-core v0.4.7 and a coordinator that knows `gcp-kms`.
+6. Point the DNS records of `ekido.xyz` and `api.ekido.xyz` at the IP and run `fresh-start.sh` again. It starts Caddy only when both names point to the server.
+
+**Changing a secret:** add a new version in Secret Manager, then run `fresh-start.sh` again. It rewrites the files in `/etc/ekido/` and restarts the services, so a line added there by hand is lost. The database is kept.
+
+**Restoring** works as in "Restoring" below; fetch the snapshot with `gcloud storage cp gs://<project>-backups/db/<file> .`.
+
 ## What runs where
 
 One AWS EC2 instance (`ekido-server`, `m7i-flex.large`, Mumbai `ap-south-1`, Elastic IP `13.203.167.11`) runs these systemd units, all enabled at boot. Both `ekido.xyz` (the site) and `api.ekido.xyz` (the API and provider endpoint) point at it. It moved here from Google Cloud on 15 Nov 2026; `infra/server/bootstrap.sh` and `infra/server/restore.sh` rebuild it from scratch.
@@ -163,6 +190,8 @@ The autodeploy updates code, but it doesn't install Python packages. When a serv
 sudo /opt/ekido/venv/bin/pip install '<package spec from pyproject.toml>'
 ```
 
+`server/requirements.txt` is what a **new** server gets, so add the package there too. `fpdf2` and `redis` were missing from it until December 2026.
+
 On 20 Nov, `fpdf2>=2.8,<3` (Platform's invoice PDFs) was installed this way. `pyrage` (core v0.4.3's encryption) is still needed before `deploy.json` moves to core v0.4.3.
 
 ## Job keys (core v0.4.3, ticket A12)
@@ -172,7 +201,7 @@ Each job gets its own age key. The coordinator keeps the secret half only **wrap
 1. `sudo /opt/ekido/venv/bin/pip install 'pyrage==1.4.0'` (the autodeploy does not install packages; without it the coordinator restarts into an `ImportError`).
 2. Put `JOB_KEY_WRAP=kms` in `/etc/ekido/coordinator.env` (`KMS_KEY_ID` defaults to `alias/ekido-data` and `KMS_REGION` to `ap-south-1`). `staging.sh` adds the line to staging; on live add it by hand. Never leave it empty: `local` is only for a laptop or a test and needs `LOCAL_WRAP_IDENTITY` (an age secret key) as well.
 3. The server's role must be allowed `kms:Encrypt`, `kms:Decrypt`, `kms:GenerateDataKey` and `kms:DescribeKey` on the key. `aws/kms-hardening.sh` grants that to the role `ekido-server`; check that the staging instance uses a role that has it too (`aws iam get-instance-profile`), or the first job key fails.
-4. Restart and check: `sudo systemctl restart ekido-coordinator`, then `/readyz` must answer 200. A missing or bad setting shows up at once in `journalctl -u ekido-coordinator -n 20` as `JOB_KEY_WRAP must be set to 'kms' ...` (the message never prints a key).
+4. Restart and check: `sudo systemctl restart ekido-coordinator`, then `/readyz` must answer 200. A missing or bad setting shows up at once in `journalctl -u ekido-coordinator -n 20` as `JOB_KEY_WRAP must be set to 'gcp-kms' or 'kms' ...` (the message never prints a key).
 
 What this does not give you yet: deleting a job's key does not make **older database backups** unreadable, because every job key is wrapped by the same KMS key. That needs a key per customer (an open decision); until then say "removed from our live systems", not "unrecoverable".
 

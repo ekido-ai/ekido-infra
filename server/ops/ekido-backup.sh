@@ -3,9 +3,11 @@
 # the service runs) and an append-only copy of the content-addressed artifacts. Nothing is ever deleted here.
 # The local copy protects against corruption and mistakes. If /etc/ekido/backup.env sets BACKUP_S3_BUCKET, each
 # snapshot and any new artifacts are also copied to that S3 bucket, which protects against losing the disk.
+# On Google Cloud, BACKUP_GCS_BUCKET does the same with a Cloud Storage bucket. Set one of the two, not both.
 # The upload never deletes anything in the bucket; the bucket's own lifecycle rules expire old copies.
 set -euo pipefail
-BACKUP_S3_BUCKET=""   # Amazon S3 bucket name
+BACKUP_S3_BUCKET=""   # Amazon S3 bucket name (a server on AWS)
+BACKUP_GCS_BUCKET=""  # Cloud Storage bucket name (a server on Google Cloud)
 DATABASE_URL=""
 [ -f /etc/ekido/backup.env ] && . /etc/ekido/backup.env
 [ -f /etc/ekido/database.env ] && . /etc/ekido/database.env   # Set when the server runs on Postgres (postgres.sh).
@@ -37,6 +39,16 @@ fi
 # Artifacts are named by their hash and never change, so copying only new files is enough.
 cp -rn "$SRC_ART/." "$DEST/artifacts/" 2>/dev/null || true
 echo "backup ok: $SNAP ($(du -sh "$DEST" | cut -f1) total)"
+if [ -n "$BACKUP_GCS_BUCKET" ]; then
+  GCLOUD=$(command -v gcloud || echo /snap/bin/gcloud)
+  export HOME="${HOME:-/root}"   # systemd starts this without one, and gcloud keeps its state there
+  # The server's account may add and read objects but not delete them. Parallel composite uploads delete their parts, so they are off.
+  export CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED=False
+  "$GCLOUD" storage cp --no-clobber "$SNAP" "gs://$BACKUP_GCS_BUCKET/db/"
+  # rsync without --delete-unmatched-destination-objects: it only adds new artifacts.
+  "$GCLOUD" storage rsync --recursive "$DEST/artifacts" "gs://$BACKUP_GCS_BUCKET/artifacts"
+  echo "off-site ok: gs://$BACKUP_GCS_BUCKET/db/$(basename "$SNAP")"
+fi
 if [ -n "$BACKUP_S3_BUCKET" ]; then
   # Each snapshot name is unique (UTC timestamp), so nothing is overwritten. `sync` without --delete only adds
   # new artifacts, which are named by their hash and never change. The instance role must not allow s3:DeleteObject.
