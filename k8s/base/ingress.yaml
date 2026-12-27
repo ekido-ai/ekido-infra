@@ -1,0 +1,70 @@
+# Neutral networking.k8s.io/v1 Ingress reproducing the routes from server/Caddyfile.
+# ingressClassName, TLS certificates, and controller-specific rules (strip /sepolia prefix,
+# regex match for /sepolia/v1/models/<id>/predict, 308 redirect from api.ekido.xyz non-API
+# paths to ekido.xyz, gzip, security headers, removing Server header, WebSocket upgrades)
+# belong in overlays/live once the ingress controller is chosen. See k8s/README.md.
+#
+# /deploy/* (host /var/lib/ekido-autodeploy/public/version.json with 404 for other paths)
+# has no backing service in Kubernetes and is not reproduced here.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ekido
+  namespace: ekido
+spec:
+  rules:
+    - host: api.ekido.xyz
+      http:
+        paths:
+          - path: /sepolia/v1/chat/completions
+            pathType: Prefix
+            backend:
+              service:
+                name: ekido-inference
+                port:
+                  number: 8020
+          - path: /sepolia/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: ekido-platform
+                port:
+                  number: 8010
+          - path: /sepolia
+            pathType: Prefix
+            backend:
+              service:
+                name: ekido-coordinator
+                port:
+                  number: 8003
+    - host: ekido.xyz
+      http:
+        paths:
+          - path: /sepolia/v1/chat/completions
+            pathType: Prefix
+            backend:
+              service:
+                name: ekido-inference
+                port:
+                  number: 8020
+          - path: /sepolia/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: ekido-platform
+                port:
+                  number: 8010
+          - path: /sepolia
+            pathType: Prefix
+            backend:
+              service:
+                name: ekido-coordinator
+                port:
+                  number: 8003
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ekido-web
+                port:
+                  number: 3101

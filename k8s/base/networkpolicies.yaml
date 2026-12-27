@@ -1,0 +1,231 @@
+# Default-deny all ingress and egress in namespace ekido.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: ekido
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Allow DNS lookups to CoreDNS in kube-system for every pod.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: ekido
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Coordinator: accepts traffic from the ingress controller, platform and both verifiers.
+# Calls platform, external Postgres (5432), and external HTTPS (RPC, KMS, S3).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: coordinator
+  namespace: ekido
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-coordinator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              # Placeholder namespace; patch to your ingress controller namespace in overlays/live.
+              kubernetes.io/metadata.name: ingress-controller
+      ports:
+        - protocol: TCP
+          port: 8003
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-platform
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-verifier-1
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-verifier-2
+      ports:
+        - protocol: TCP
+          port: 8003
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-platform
+      ports:
+        - protocol: TCP
+          port: 8010
+    - to:
+        # External Postgres; narrow cidr to the Postgres host /32 in overlays/live.
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# Platform: accepts traffic from the ingress controller, coordinator and inference.
+# Calls coordinator, external Postgres (5432), Valkey (6379), SMTP (587), and HTTPS (Razorpay, SES).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: platform
+  namespace: ekido
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-platform
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              # Placeholder namespace; patch to your ingress controller namespace in overlays/live.
+              kubernetes.io/metadata.name: ingress-controller
+      ports:
+        - protocol: TCP
+          port: 8010
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-coordinator
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-inference
+      ports:
+        - protocol: TCP
+          port: 8010
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-coordinator
+      ports:
+        - protocol: TCP
+          port: 8003
+    - to:
+        # External Postgres and Valkey; narrow cidrs in overlays/live.
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 6379
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 587
+---
+# Inference: accepts traffic from the ingress controller; calls platform only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inference
+  namespace: ekido
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-inference
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              # Placeholder namespace; patch to your ingress controller namespace in overlays/live.
+              kubernetes.io/metadata.name: ingress-controller
+      ports:
+        - protocol: TCP
+          port: 8020
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-platform
+      ports:
+        - protocol: TCP
+          port: 8010
+---
+# Web: accepts traffic from the ingress controller; needs no runtime egress beyond DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+  namespace: ekido
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-web
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              # Placeholder namespace; patch to your ingress controller namespace in overlays/live.
+              kubernetes.io/metadata.name: ingress-controller
+      ports:
+        - protocol: TCP
+          port: 3101
+---
+# Verifiers: pull-only (no ingress). Egress to coordinator (8003) and HTTPS (RPC, S3, HuggingFace).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifiers
+  namespace: ekido
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: verifier
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-coordinator
+      ports:
+        - protocol: TCP
+          port: 8003
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443

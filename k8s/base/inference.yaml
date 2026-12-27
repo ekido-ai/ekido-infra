@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ekido-inference
+  namespace: ekido
+  labels:
+    app.kubernetes.io/name: ekido-inference
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-inference
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ekido-inference
+    spec:
+      serviceAccountName: ekido-inference
+      automountServiceAccountToken: false
+      priorityClassName: ekido-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inference
+          image: ghcr.io/ekido-ai/ekido-inference:0000000000000000000000000000000000000000
+          ports:
+            - name: http
+              containerPort: 8020
+              protocol: TCP
+          env:
+            - name: EKIDO_INFERENCE_ADDR
+              value: 0.0.0.0:8020
+            - name: RUST_LOG
+              value: info
+          envFrom:
+            - secretRef:
+                name: ekido-inference-env
+                optional: true
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ekido-inference
+  namespace: ekido
+  labels:
+    app.kubernetes.io/name: ekido-inference
+spec:
+  selector:
+    app.kubernetes.io/name: ekido-inference
+  ports:
+    - name: http
+      port: 8020
+      targetPort: http
+      protocol: TCP

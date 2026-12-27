@@ -1,0 +1,158 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ekido-coordinator
+  namespace: ekido
+  labels:
+    app.kubernetes.io/name: ekido-coordinator
+spec:
+  # Must stay 1 with Recreate: holds live provider WebSockets, leases, upload tokens,
+  # event fan-out, rate-limit buckets, quality/verdict claim state, and nonce lock in memory.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-coordinator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ekido-coordinator
+    spec:
+      serviceAccountName: ekido-coordinator
+      automountServiceAccountToken: false
+      priorityClassName: ekido-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: ghcr.io/ekido-ai/ekido-coordinator:0000000000000000000000000000000000000000
+          # Runs the contract migration command under a Postgres advisory lock so two concurrent starts serialize.
+          command:
+            - python
+            - -c
+            - |
+              import os, subprocess, sys
+              from sqlalchemy import create_engine, text
+              url = os.environ["DATABASE_URL"]
+              cmd = [sys.executable, "-m", "alembic", "-c", "alembic/alembic.ini", "upgrade", "head"]
+              if url.startswith("postgresql"):
+                  engine = create_engine(url, isolation_level="AUTOCOMMIT")
+                  with engine.connect() as conn:
+                      conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": int(os.environ["MIGRATION_LOCK_KEY"])})
+                      try:
+                          subprocess.check_call(cmd)
+                      finally:
+                          conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": int(os.environ["MIGRATION_LOCK_KEY"])})
+              else:
+                  subprocess.check_call(cmd)
+          env:
+            - name: MIGRATION_LOCK_KEY
+              value: "7319001"
+          envFrom:
+            - secretRef:
+                name: ekido-coordinator-db
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: coordinator
+          image: ghcr.io/ekido-ai/ekido-coordinator:0000000000000000000000000000000000000000
+          ports:
+            - name: http
+              containerPort: 8003
+              protocol: TCP
+          env:
+            - name: ARTIFACT_DIR
+              value: /data/artifacts
+            - name: PLATFORM_URL
+              value: http://ekido-platform:8010
+          envFrom:
+            - secretRef:
+                name: ekido-coordinator-env
+            - secretRef:
+                name: ekido-coordinator-db
+            - secretRef:
+                name: ekido-storage-env
+                optional: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 250m
+              memory: 192Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: contracts
+              mountPath: /contracts
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # The escrow's public ABI (GPUChainEscrow.json); the image looks for it here. See README.
+        - name: contracts
+          configMap:
+            name: ekido-contracts
+        - name: data
+          persistentVolumeClaim:
+            claimName: ekido-coordinator-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ekido-coordinator
+  namespace: ekido
+  labels:
+    app.kubernetes.io/name: ekido-coordinator
+spec:
+  selector:
+    app.kubernetes.io/name: ekido-coordinator
+  ports:
+    - name: http
+      port: 8003
+      targetPort: http
+      protocol: TCP
