@@ -125,5 +125,5 @@ Add these in `k8s/overlays/live` once the ingress controller is chosen:
 - The coordinator needs a ConfigMap `ekido-contracts` with the escrow's public ABI, made once per cluster from the file on the present server: `kubectl -n ekido create configmap ekido-contracts --from-file=GPUChainEscrow.json=<path>`.
 - The image tags in the overlay are the commits that run on systemd today. Their images don't exist yet: images are built from the first `main` commit that has a Dockerfile, so the first deploy needs a promotion.
 - AWS IAM credentials (for KMS job-key wrapping, S3 checkpoints, SES) currently come from the EC2 instance role; decide workload identity / IRSA vs Secret for Kubernetes.
-- Not yet migrated into `k8s/`: `ekido-smoke-provider`, `ekido-backup` CronJob, `ekido-retention` CronJob, `ekido-monitor` CronJob, `ekido-engine@` (`llama.cpp`), and `ekido-assistant` / `ekido-assistant-guard`.
+- Not yet migrated into `k8s/`: `ekido-smoke-provider`, `ekido-backup` CronJob, `ekido-retention` CronJob, `ekido-erasure` CronJob (without it, "delete my data" deletes nothing), `ekido-monitor` CronJob, `ekido-engine@` (`llama.cpp`), and `ekido-assistant` / `ekido-assistant-guard`.
 - Measure real CPU and memory usage of coordinator, web, and CPU verifiers during LLM verification and tune requests/limits.
