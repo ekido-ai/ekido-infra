@@ -21,6 +21,8 @@ ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 # Decision 7 of 24 Nov: serving within 3 GB.
 MemoryMax=3G
+# If the server runs out of memory, stop this one early: it holds no state.
+OOMScoreAdjust=500
 
 [Install]
 WantedBy=multi-user.target

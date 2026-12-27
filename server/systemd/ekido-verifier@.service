@@ -16,6 +16,8 @@ EnvironmentFile=/etc/ekido/verifier-%i.env
 ExecStart=/opt/ekido/venv/bin/python -m ekido_verifier.worker --coordinator http://127.0.0.1:8003 --device cpu
 Restart=on-failure
 RestartSec=15
+# If the server runs out of memory, stop this one early: the Coordinator asks again, and no money's state is lost.
+OOMScoreAdjust=500
 # A check uses every CPU it can get for minutes. These let the coordinator and the site go first when both want the CPU;
 # with nothing else to do, a check still runs at full speed.
 CPUWeight=20
