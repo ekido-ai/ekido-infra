@@ -56,6 +56,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repos", type=Path, required=True)
     parser.add_argument("--server-python", help="the Python that runs the coordinator, if not this one")
+    parser.add_argument("--only", metavar="PART", help="run only the tests with this in their name")
     parser.add_argument("tests", nargs="+", choices=TESTS)
     args = parser.parse_args()
     on_chain = {"settlement", "chain"} & set(args.tests)
@@ -86,6 +87,8 @@ def main() -> int:
         if "settlement" in on_chain:
             anvil = start_anvil()
             os.environ["ANVIL_RPC"] = f"http://127.0.0.1:{ANVIL_PORT}"
+        if args.only:
+            unittest.defaultTestLoader.testNamePatterns = [f"*{args.only}*"]
         suite = unittest.defaultTestLoader.loadTestsFromNames([f"tests.{TESTS[name]}" for name in args.tests])
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
     finally:

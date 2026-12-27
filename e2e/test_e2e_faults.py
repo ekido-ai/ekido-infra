@@ -11,12 +11,12 @@ TOTAL = 4000
 
 
 class Faults(Cluster):
-    def start(self, providers=("a", "b"), total=TOTAL, every=25):
+    def start(self, providers=("a", "b"), total=TOTAL, every=25, budget="5"):
         ids = {}
         prices = {"a": "0.0005", "b": "0.0006", "c": "0.0007"}
         for name in providers:
             ids[name] = self.add_provider(name, 6144, prices[name], kind="REAL" if name == "a" else "CAPPED_PROFILE")
-        job = self.create_job(job_spec(total=total, every=every))
+        job = self.create_job(job_spec(total=total, every=every), budget)
         self.post(f"/jobs/{job}/activate")
         self.wait_for(lambda: len(self.committed(job)) >= 2, "two checkpoints", 90)
         return job, ids
@@ -89,7 +89,7 @@ class Faults(Cluster):
         # Long enough that the silent worker still trains when it is declared dead: a fast machine does 4,000 steps before that,
         # and then there is no run left to stop.
         length = {"total": 20000, "every": 100}
-        job, ids = self.start(**length)
+        job, ids = self.start(**length, budget="20")
         self.inject(job, "HEARTBEAT_LOSS")
         self.wait_for(lambda: self.causes(job), "detection", 30)
         self.assertEqual(self.causes(job)[0], "HEARTBEAT_LOST")

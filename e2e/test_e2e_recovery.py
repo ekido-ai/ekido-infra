@@ -131,8 +131,8 @@ class Cluster(unittest.TestCase):
     def provider(self, provider_id):
         return next(p for p in self.get("/providers") if p["provider_id"] == provider_id)
 
-    def create_job(self, spec=None):
-        return self.post("/jobs", {"workload": spec or job_spec(), "policy": {"metric": "accuracy"}, "budget_usdc": "5", "deadline_seconds": 1800})["job_id"]
+    def create_job(self, spec=None, budget="5"):
+        return self.post("/jobs", {"workload": spec or job_spec(), "policy": {"metric": "accuracy"}, "budget_usdc": budget, "deadline_seconds": 1800})["job_id"]
 
     def state(self, job_id):
         return self.get(f"/jobs/{job_id}")["state"]
