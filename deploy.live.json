@@ -1,15 +1,15 @@
 {
   "_about": "What live runs: exact commits, moved only by a reviewed promotion (tools/promote.py). Same checks and file map as deploy.json.",
   "_promoted_from": {
-    "release": "bab58c4cccd7",
-    "environment": "staging",
-    "deployed_at": "2026-11-28T17:27:44Z"
+    "release": null,
+    "environment": "main branches; there is no staging server",
+    "deployed_at": null
   },
   "repos": [
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "0093cdbfbd05f20469a0f007ae853298c2cae4b8",
+      "ref": "c7140113c258838a01e18d21cd992b1e48095c57",
       "checks": [
         "Scripts"
       ],
@@ -23,7 +23,7 @@
     {
       "name": "core",
       "repo": "ekido-ai/ekido-core",
-      "ref": "4f961d32d43addc7f38e19fcdf8cf29f33a9d010",
+      "ref": "61c7b84c39fe00fc3a18a851e3e87b830cf2b31c",
       "checks": [],
       "map": [
         [
@@ -35,7 +35,7 @@
     {
       "name": "coordinator",
       "repo": "ekido-ai/ekido-coordinator",
-      "ref": "1d9feca61c6374f42edc69e73460ed28658cf0ea",
+      "ref": "13ac08cfe3bb1cc4df11b93ce55b4ad7611557f1",
       "checks": [
         "Python (coordinator)",
         "Postgres"
@@ -54,7 +54,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "93d55952ae4bb9808cca290a778c39e43e4de47d",
+      "ref": "b036d77909c0e07923b72fc7e8b8f2cbcc3b362d",
       "checks": [
         "Python (platform)",
         "Postgres"
@@ -69,7 +69,7 @@
     {
       "name": "workers",
       "repo": "ekido-ai/ekido-workers",
-      "ref": "e27d83a56b7ae1645614729b33f227ede6a4c24c",
+      "ref": "fdbb8ff87441662a67a7f08512e2e87ab1e1cb66",
       "checks": [
         "Python (agent)",
         "Python (runtime)",
@@ -93,7 +93,7 @@
     {
       "name": "inference",
       "repo": "ekido-ai/ekido-inference",
-      "ref": "23c6bcf4b60c17e3dc85ff83d7cff6bc8cb980ca",
+      "ref": "37aea3148eb43f89d2eb759e9d0f6b6247c73236",
       "checks": [
         "Inference (Rust)"
       ],
@@ -115,7 +115,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "b53fb5d913f6284d4862e267be50eb8d6c31ddbb",
+      "ref": "9b7a088a78abf3da7464acc3d9dbde23ffc0cbe5",
       "checks": [
         "Web app"
       ],
