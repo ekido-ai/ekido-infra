@@ -353,7 +353,7 @@ The server runs exactly the commits in `deploy.live.json`. `deploy.json` lists w
 
 There is no staging server to try a change on first. Before promoting, rely on each repo's CI and local runs; after it, open the changed pages on `https://ekido.xyz`.
 
-**To roll back:** open a pull request that puts the previous commits back into `deploy.live.json` (`git revert` of the promotion).
+**To roll back:** open a pull request that puts the previous commits back into `deploy.live.json` (`git revert` of the promotion). The database keeps its newer columns and the server keeps the newer migration files, so the older code starts on it. A migration must therefore only add things; one that removes or renames a column can't be rolled back this way.
 
 If `version.json` says `failed_sha`, the server refused that release: read `journalctl -u ekido-autodeploy` as under "Deploying".
 

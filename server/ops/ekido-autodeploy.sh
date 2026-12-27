@@ -133,7 +133,10 @@ if [ "$PY" = yes ]; then
   tar -czf "$K/code.tgz" -C "$APP" "${HAVE[@]}"
   for d in "${DIRS[@]}"; do
     mkdir -p "$APP/$d"
-    rsync -a --delete --exclude tests --exclude __pycache__ "$SRC/$d/" "$APP/$d/"
+    # Going back to older code must not remove the migrations the database already has: without their files Alembic
+    # can't find the database's revision and the service doesn't start.
+    CLEAN=(--delete); [[ "$d" == */alembic ]] && CLEAN=()
+    rsync -a "${CLEAN[@]}" --exclude tests --exclude __pycache__ "$SRC/$d/" "$APP/$d/"
   done
   install -m 0644 "$SRC/infra/server/sepolia_coordinator.py" "$APP/infra/server/sepolia_coordinator.py"
   if ! "$APP/venv/bin/python" -m compileall -q "${DIRS[@]/#/$APP/}" "$APP/infra/server/sepolia_coordinator.py" >/dev/null; then
