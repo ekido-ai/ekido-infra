@@ -373,3 +373,5 @@ Once per server, before the first publish (not done yet):
 **What the customer sees.** `GET /v1/jobs/<job>` says `serving`: `pending` for up to 60 minutes after the job settles, `ready` when the manifest is there and the engine answers its health check, otherwise `unavailable`. Publishing is still done by hand, so a passed model shows `unavailable` after an hour if nobody publishes it. The job page then offers a test or a live key, whichever the model's `--mode` accepts.
 
 Memory: each engine may use up to 3 GB, so a server with 8 GB holds one or two besides everything else.
+
+If memory runs out all the same, the kernel stops the engines, the assistant, the verifiers and the smoke provider before the Coordinator and the Platform (`OOMScoreAdjust` in `server/systemd/`). They start again by themselves. `bootstrap.sh` installs the unit files; the auto-deploy does not, so on a running server copy the changed ones to `/etc/systemd/system/` and run `systemctl daemon-reload`. Each service follows it from its next restart.

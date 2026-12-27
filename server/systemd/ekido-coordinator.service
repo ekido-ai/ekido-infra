@@ -23,6 +23,8 @@ ExecStartPre=/bin/sh -c '[ -s /etc/ekido/database.env ] || exit 0; cd /opt/ekido
 ExecStart=/opt/ekido/venv/bin/python infra/server/sepolia_coordinator.py
 Restart=on-failure
 RestartSec=15
+# If the server runs out of memory, the kernel stops the services with the highest score first. This one holds the money's state.
+OOMScoreAdjust=-500
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
