@@ -16,4 +16,7 @@ jobs:
       - uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
+          # Only affects `transformers serve`, which nothing here runs. The fix (5.25.0) can change quality scores, so the
+          # upgrade is tested on its own first. Remove this line with that upgrade.
+          allow-ghsas: GHSA-p9cj-vqc4-6qf6
           comment-summary-in-pr: on-failure
