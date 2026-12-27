@@ -134,13 +134,18 @@ Money is never in the database: balances live in the escrow contract, so a resto
 
 Alembic migrations in `apps/coordinator/alembic` and `apps/platform/alembic` own each schema, and each systemd unit runs `alembic -c alembic/alembic.ini upgrade head` before starting (`ExecStartPre`).
 
-Restore drill (safe on a running server, because it restores into a scratch database):
-1. Fetch a snapshot: `aws s3 cp s3://<bucket>/db/ekido-<stamp>.pgdump - | cat > ekido-<stamp>.pgdump`.
-2. As `postgres`: `createdb ekido_drill`, then `pg_restore --no-owner -d ekido_drill ekido-<stamp>.pgdump`.
-3. Compare row counts of `jobs`, `checkpoints` and `orgs` between `ekido` and `ekido_drill`.
-4. `dropdb ekido_drill`.
+`/opt/ekido-ops/ekido-restore.sh` does it. Fetch a snapshot first, in a folder only root can read (it holds every customer's data):
 
-For a real restore, stop `ekido-coordinator` and `ekido-platform`, restore into `ekido` with `--clean` (as `postgres`), and start both again.
+```bash
+sudo install -d -m 700 /root/restore
+sudo sh -c 'aws s3 cp s3://<bucket>/db/ekido-<stamp>.pgdump - | cat > /root/restore/ekido.pgdump'
+```
+
+- **Drill** (safe on a running server): `sudo /opt/ekido-ops/ekido-restore.sh /root/restore/ekido.pgdump` restores into a scratch database, lists the tables whose row counts differ from the live ones, and removes the scratch database again.
+- **Real restore:** the same command with `--swap`. It stops the coordinator and the platform, restores into a new database, and only when all of it worked gives that one the name `ekido`. The old database is kept as `ekido_before_<stamp>`. If the restore fails, the live database is as it was, and the services stay stopped until you start them.
+- **New server:** run `bootstrap.sh` and `postgres.sh` first (a dump does not hold the logins), then the same command with `--swap`. The job keys and locked datasets in it open only with the same KMS key as before.
+
+CI runs this with test data on a real Postgres (job **Restore drill**, `server/tests/restore_drill.sh`): a broken file, lost tables, and a new empty server. It does not test the S3 copy, KMS, or model files.
 
 ### SQLite (legacy backup format)
 
@@ -302,7 +307,7 @@ When `/readyz` reports low coordinator gas, send a little Base Sepolia test ETH 
 
 ## What is still missing
 
-- A rehearsed restore of a backup snapshot onto a fresh instance.
+- A rehearsed restore of a live backup from S3 onto a fresh instance (CI rehearses it with test data).
 - Managed Postgres with point-in-time recovery, job leases and a second coordinator, so one server is no longer a single point of failure.
 - Automatic gas top-up.
 
