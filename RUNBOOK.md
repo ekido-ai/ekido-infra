@@ -75,6 +75,8 @@ Every day at 03:00 UTC, `/opt/ekido-ops/ekido-backup.sh` (source: `server/ops/ek
 2. Copies any new checkpoint artifacts to `/var/backups/ekido/artifacts/` (content-addressed, never changed).
 3. If `/etc/ekido/backup.env` sets `BACKUP_S3_BUCKET`, copies the snapshot and new artifacts to that private S3 bucket (`ekido-backups-<account>`, encrypted, all public access blocked).
 
+Only root can read `/var/backups/ekido`: a dump holds every customer's data.
+
 The server's IAM role can add and read objects in the backup bucket but cannot delete them. The bucket expires database snapshots after 90 days and artifact copies after 180 days.
 
 Run a backup now:

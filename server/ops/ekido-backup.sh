@@ -13,7 +13,10 @@ SRC_DB=/var/lib/ekido-coordinator/jobs.db
 SRC_ART=/var/lib/ekido-coordinator/artifacts
 DEST=/var/backups/ekido
 STAMP=$(date -u +%Y%m%d-%H%M%S)
+# A dump holds every customer's data: only root may read it. The locked folder also covers the copies made before this rule.
+umask 077
 mkdir -p "$DEST/db" "$DEST/artifacts"
+chmod 700 "$DEST" "$DEST/db" "$DEST/artifacts"
 if [[ "$DATABASE_URL" == postgresql* ]]; then
   # The whole database (every service's schema), as the postgres admin: each service's own user can see only its
   # schema. Postgres's compressed custom format; pg_restore --list proves it's readable.
