@@ -71,7 +71,7 @@ The Platform and the Coordinator answer every HTTP request with an `X-Request-Id
 journalctl -u ekido-platform -u ekido-coordinator --since "1 hour ago" | grep <id>
 ```
 
-Ask a customer who reports a problem for the `X-Request-Id` of the failing call. The Inference service also answers with an ID and logs it (`journalctl -u ekido-inference`), but does not pass it on to the Platform yet.
+Ask a customer who reports a problem for the `X-Request-Id` of the failing call. The Inference service also answers with an ID, logs it (`journalctl -u ekido-inference`) and passes it on to the Platform, so the same ID finds the call in `journalctl -u ekido-platform`.
 
 ## Alerts
 
