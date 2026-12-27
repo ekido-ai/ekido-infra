@@ -11,12 +11,12 @@ TOTAL = 4000
 
 
 class Faults(Cluster):
-    def start(self, providers=("a", "b")):
+    def start(self, providers=("a", "b"), total=TOTAL, every=25):
         ids = {}
         prices = {"a": "0.0005", "b": "0.0006", "c": "0.0007"}
         for name in providers:
             ids[name] = self.add_provider(name, 6144, prices[name], kind="REAL" if name == "a" else "CAPPED_PROFILE")
-        job = self.create_job(job_spec(total=TOTAL, every=25))
+        job = self.create_job(job_spec(total=total, every=every))
         self.post(f"/jobs/{job}/activate")
         self.wait_for(lambda: len(self.committed(job)) >= 2, "two checkpoints", 90)
         return job, ids
@@ -27,18 +27,18 @@ class Faults(Cluster):
     def finish(self, job):
         self.wait_for(lambda: self.state(job) in ("VALIDATING", "COMPLETED"), "the job to finish", 300, 0.5)
 
-    def assert_chain_intact(self, job):
+    def assert_chain_intact(self, job, total=TOTAL, every=25):
         """The final checkpoint must lead back to the first through unbroken parents, with steps rising."""
         checkpoints = self.committed(job)
         by_hash = {c["manifest_hash"]: c for c in checkpoints}
         final = max(checkpoints, key=lambda c: c["logical_step"])
-        self.assertEqual(final["logical_step"], TOTAL)
+        self.assertEqual(final["logical_step"], total)
         chain, node = [], final
         while node:
             chain.append(node["logical_step"])
             node = by_hash.get(node["parent_hash"]) if node["parent_hash"] else None
         self.assertEqual(chain, sorted(chain, reverse=True), "steps must rise along the chain")
-        self.assertLessEqual(chain[-1], 25, "the chain must reach back to the first checkpoint")
+        self.assertLessEqual(chain[-1], every, "the chain must reach back to the first checkpoint")
 
     def agent_log(self, name):
         return (self.root / f"agent_{name}.log").read_text(errors="replace")
@@ -86,13 +86,16 @@ class Faults(Cluster):
         self.wait_for(lambda: self.provider(ids["a"])["status"] == "ONLINE", "the agent to reconnect", 30)
 
     def test_silent_worker_is_declared_dead_and_fenced_when_it_returns(self):
-        job, ids = self.start()
+        # Long enough that the silent worker still trains when it is declared dead: a fast machine does 4,000 steps before that,
+        # and then there is no run left to stop.
+        length = {"total": 20000, "every": 100}
+        job, ids = self.start(**length)
         self.inject(job, "HEARTBEAT_LOSS")
         self.wait_for(lambda: self.causes(job), "detection", 30)
         self.assertEqual(self.causes(job)[0], "HEARTBEAT_LOST")
         self.finish(job)
-        self.assert_chain_intact(job)
-        # When its 25 s of silence ends, its late writes are refused and it must kill its own run.
+        self.assert_chain_intact(job, **length)
+        # It is told to stop when it is replaced, or at the latest when its silence ends and its late writes are refused.
         self.wait_for(lambda: "stopping run" in self.agent_log("a"), "the fenced worker to stop", 60)
         self.assertEqual(len(self.causes(job)), 1, "its late messages mustn't look like a new failure")
 
