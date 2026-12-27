@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Pull-based continuous deployment for the hosted Base Sepolia network.
 #
-# Every few minutes (ekido-autodeploy.timer) this reads deploy.json in ekido-infra, which names the branch or tag
-# each Ekido repo deploys from, and pins every repo to its newest commit (ekido-release.sh). It deploys only when the
+# Every few minutes (ekido-autodeploy.timer) this reads deploy.live.json in ekido-infra, which names the exact
+# commit of each Ekido repo (ekido-release.sh; tools/promote.py moves it, by pull request). It deploys only when the
 # checks listed for each repo passed on that repo's commit, and never holds a GitHub credential: the repos are public,
 # so it reads commits, check runs and source archives anonymously. Nothing in GitHub can reach into this server.
 # The repos are placed in the same layout as the old single repo (apps/..., workers/..., infra/server), so the steps
@@ -43,7 +43,7 @@ fail() {
 SRC=$(mktemp -d); trap 'rm -rf "$SRC"' EXIT
 RELEASE="$SRC/.release.json"
 mkdir -p "$SRC"
-release_resolve "$RELEASE" || { echo "could not resolve the release from deploy.json"; exit 1; }
+release_resolve "$RELEASE" || { echo "could not resolve the release from deploy.live.json"; exit 1; }
 SHA=$(release_id "$RELEASE")   # the release id; ${SHA:0:7} in the messages below
 LAST=$(cat "$STATE/deployed" 2>/dev/null || true)
 [ "$SHA" = "$LAST" ] && { [ "$DRY" = 1 ] && echo "release $SHA is already deployed"; exit 0; }
@@ -185,7 +185,7 @@ fi
 # ── 5. Record it ────────────────────────────────────────────────────────────
 echo "$SHA" > "$STATE/deployed"
 rm -f "$STATE/failed"
-jq -n --arg sha "$SHA" --arg at "$(date -u +%FT%TZ)" --arg py "$PY" --arg web "$WEB" --arg env "$(release_environment 2>/dev/null || echo staging)" --slurpfile rel "$RELEASE" \
+jq -n --arg sha "$SHA" --arg at "$(date -u +%FT%TZ)" --arg py "$PY" --arg web "$WEB" --arg env "$(release_environment 2>/dev/null || echo unknown)" --slurpfile rel "$RELEASE" \
   '{sha: $sha, environment: $env, deployed_at: $at, python: ($py == "yes"), web: ($web == "yes"),
     repos: ($rel[0].repos | map({key: .repo, value: .sha}) | from_entries)}' > "$PUBLIC/version.json.tmp"
 chmod 644 "$PUBLIC/version.json.tmp"; mv "$PUBLIC/version.json.tmp" "$PUBLIC/version.json"

@@ -1,4 +1,4 @@
-"""Staging follows branches, live follows exact commits that only move by a promotion (decision of 24 Nov 2026).
+"""The server follows exact commits that only move by a promotion (decision of 24 Nov 2026; no staging since December).
 
 The release script tests run the real ekido-release.sh under bash with `git` and `curl` replaced by stubs, so nothing
 touches the network. They need bash and jq (CI has both) and are skipped on a Windows laptop, where a stray `bash`
@@ -26,35 +26,55 @@ DEPLOY = {"repos": [
     {"name": "core", "repo": "ekido-ai/ekido-core", "ref": "tags/v0.4.3", "checks": [], "map": [["packages", "packages"]]},
     {"name": "platform", "repo": "ekido-ai/ekido-platform", "ref": "heads/main", "checks": ["Python (platform)"], "map": [[".", "apps/platform"]]},
 ]}
-VERSION = {"sha": "abc123", "environment": "staging", "deployed_at": "2026-11-24T08:00:00Z", "repos": PINNED}
+
+
+def fake_github(conclusions, asked=None):
+    """GitHub with every ref at its PINNED commit and the given results for the platform's check."""
+    def get(path):
+        if asked is not None:
+            asked.append(path)
+        repo = "/".join(path.split("/")[2:4])
+        if "/check-runs" not in path:
+            if "/commits/refs/" not in path:
+                raise AssertionError(f"GitHub answers 422 for a tag without refs/: {path}")
+            return {"sha": PINNED[repo]}
+        if repo.endswith("infra"):
+            return {"check_runs": [{"name": "Scripts", "status": "completed", "conclusion": "success"}]}
+        return {"check_runs": [{"name": "Python (platform)", "status": s, "conclusion": c} for s, c in conclusions]}
+    return get
 
 
 class Promote(unittest.TestCase):
-    def test_every_repo_is_pinned_to_the_commit_staging_runs_and_keeps_its_checks_and_map(self):
-        live = promote.build_live_manifest(DEPLOY, VERSION)
+    def test_every_repo_is_pinned_and_keeps_its_checks_and_map(self):
+        live = promote.build_live_manifest(DEPLOY, PINNED)
         self.assertEqual([e["ref"] for e in live["repos"]], list(PINNED.values()))
         self.assertEqual(live["repos"][2]["checks"], ["Python (platform)"])
         self.assertEqual(live["repos"][0]["map"], [["server", "infra/server"]])
-        self.assertEqual(live["_promoted_from"]["release"], "abc123")
 
-    def test_a_repo_missing_from_staging_or_a_bad_commit_is_refused(self):
-        for repos in ({k: v for k, v in PINNED.items() if "platform" not in k}, {**PINNED, "ekido-ai/ekido-platform": "main"}):
-            with self.subTest(repos=repos), self.assertRaises(ValueError):
-                promote.build_live_manifest(DEPLOY, {**VERSION, "repos": repos})
-        with self.assertRaises(ValueError):
-            promote.build_live_manifest(DEPLOY, {"sha": "x"})
+    def test_a_missing_or_bad_commit_is_refused(self):
+        for commits in ({k: v for k, v in PINNED.items() if "platform" not in k}, {**PINNED, "ekido-ai/ekido-platform": "main"}):
+            with self.subTest(commits=commits), self.assertRaises(ValueError):
+                promote.build_live_manifest(DEPLOY, commits)
+
+    def test_the_newest_commit_of_each_branch_or_tag_is_taken_when_its_checks_passed(self):
+        asked = []
+        self.assertEqual(promote.newest(DEPLOY, fake_github([("completed", "success")], asked)), PINNED)
+        self.assertIn("/repos/ekido-ai/ekido-core/commits/refs/tags/v0.4.3", asked)
+        self.assertIn("/repos/ekido-ai/ekido-platform/commits/refs/heads/main", asked)
+
+    def test_a_check_that_failed_is_running_or_never_ran_stops_the_promotion(self):
+        for results in ([], [("completed", "failure")], [("completed", "skipped")], [("in_progress", None)],
+                        [("completed", "success"), ("completed", "failure")]):
+            with self.subTest(results=results), self.assertRaisesRegex(ValueError, r"ekido-platform: Python \(platform\)"):
+                promote.newest(DEPLOY, fake_github(results))
 
     def test_summary_links_the_compare_page_for_what_moves(self):
-        old = promote.build_live_manifest(DEPLOY, {**VERSION, "repos": {**PINNED, "ekido-ai/ekido-platform": "4" * 40}})
-        new = promote.build_live_manifest(DEPLOY, VERSION)
+        old = promote.build_live_manifest(DEPLOY, {**PINNED, "ekido-ai/ekido-platform": "4" * 40})
+        new = promote.build_live_manifest(DEPLOY, PINNED)
         lines = promote.summary(old, new)
         self.assertIn("unchanged", lines[0])
         self.assertIn("compare/" + "4" * 12 + "..." + "3" * 12, lines[2])
         self.assertIn("new at", promote.summary(None, new)[0])
-
-    def test_only_https_is_fetched(self):
-        with self.assertRaises(ValueError):
-            promote.fetch("http://example.com/version.json")
 
 
 @unittest.skipIf(os.name == "nt", "runs in CI; a Windows laptop's bash could be WSL")
@@ -73,7 +93,7 @@ release_resolve "$OUT"
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "deploy.json").write_text(json.dumps(DEPLOY), encoding="utf-8")
-        (self.tmp / "deploy.live.json").write_text(json.dumps(promote.build_live_manifest(DEPLOY, VERSION)), encoding="utf-8")
+        (self.tmp / "deploy.live.json").write_text(json.dumps(promote.build_live_manifest(DEPLOY, PINNED)), encoding="utf-8")
 
     def resolve(self, env_text):
         env_file = self.tmp / "environment"
@@ -88,23 +108,17 @@ release_resolve "$OUT"
         out = json.loads((self.tmp / "out.json").read_text(encoding="utf-8")) if run.returncode == 0 else None
         return run, requests, out
 
-    def test_staging_follows_the_branches_and_the_infra_commit_it_read_the_manifest_from(self):
-        for text in (None, "staging\n", "\n"):
+    def test_the_server_follows_only_the_pinned_commits_including_infra(self):
+        for text in (None, "live\n", "\n"):
             with self.subTest(file=text):
                 run, requests, out = self.resolve(text)
                 self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertTrue(requests.strip().endswith("/deploy.json"), requests)
-                self.assertEqual({e["sha"] for e in out["repos"]}, {MAIN})
-
-    def test_live_follows_only_the_pinned_commits_including_infra(self):
-        run, requests, out = self.resolve("live\n")
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertTrue(requests.strip().endswith("/deploy.live.json"), requests)
-        self.assertEqual([e["sha"] for e in out["repos"]], list(PINNED.values()))
-        self.assertNotIn(MAIN, [e["sha"] for e in out["repos"]])
+                self.assertTrue(requests.strip().endswith("/deploy.live.json"), requests)
+                self.assertEqual([e["sha"] for e in out["repos"]], list(PINNED.values()))
+                self.assertNotIn(MAIN, [e["sha"] for e in out["repos"]])
 
     def test_an_unknown_environment_is_refused_not_guessed(self):
-        for text in ("prod", "LIVE", "live staging"):
+        for text in ("prod", "LIVE", "staging"):
             with self.subTest(file=text):
                 run, _, out = self.resolve(text)
                 self.assertNotEqual(run.returncode, 0)

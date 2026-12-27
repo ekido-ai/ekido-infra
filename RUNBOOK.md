@@ -4,11 +4,11 @@ How the hosted Base Sepolia network is run, checked, backed up and restored. Eve
 
 ## Setting up in a new AWS account (December 2026)
 
-The servers have not answered since 12 December 2026. The network is being set up again in a new AWS account, on one server, with the same domain, escrow and wallets and an **empty database**. The sections below describe the old servers; the new one works the same way, except:
+The old servers stopped answering on 12 December 2026. On 27 December the network was set up again in a new AWS account, on one server, with the same domain, escrow and wallets and an **empty database**. Some sections below still describe the old servers; the new one works the same way, except:
 
 - The instance id, IP address and account number are new.
 - Both verifiers run on this server (`ekido-verifier@1`, `@2`), not on their own host. Never run the old copies at the same time: they use the same keys.
-- There is no staging server.
+- There is one environment, live. The staging server and everything made for it were removed on 27 December 2026; dates before that in this file may still mention it.
 - `/ekido/server/` in Parameter Store holds one value per name (listed below), not whole env files.
 
 From an operator machine signed in to the new account (add `DRY_RUN=1` to see the commands first):
@@ -18,13 +18,13 @@ From an operator machine signed in to the new account (add `DRY_RUN=1` to see th
 3. Type the other secrets in the console (Systems Manager, Parameter Store, Edit): `smtp-password`, `razorpay-key-id`, `razorpay-key-secret`, `razorpay-webhook-secret`, and `admin-emails` (comma-separated).
 4. `ACCOUNT=<id> bash server/aws/create.sh server`: the server and its fixed IP. Billing for them starts here. `INSTANCE_TYPE` changes the size.
 5. On the server, as root: `install -d /etc/ekido && echo live > /etc/ekido/environment`, clone this repo, then `bash server/bootstrap.sh` and `bash server/aws/fresh-start.sh`.
-6. Point the DNS records of `ekido.xyz` and `api.ekido.xyz` at the IP and run `fresh-start.sh` again. It starts Caddy only when both names point to the server.
+6. Point the DNS records of `ekido.xyz` and `api.ekido.xyz` at the IP and run `fresh-start.sh` again. It starts Caddy only when the domain's own nameserver gives the server's address for both.
 
 **Changing a secret:** edit it in Parameter Store, then run `fresh-start.sh` again. It rewrites the files in `/etc/ekido/` and restarts the services, so a line added there by hand is lost. The database is kept.
 
 ## What runs where
 
-One AWS EC2 instance (`ekido-server`, `m7i-flex.large`, Mumbai `ap-south-1`, Elastic IP `13.203.167.11`) runs these systemd units, all enabled at boot. Both `ekido.xyz` (the site) and `api.ekido.xyz` (the API and provider endpoint) point at it. It moved here from Google Cloud on 15 Nov 2026; `infra/server/bootstrap.sh` and `infra/server/restore.sh` rebuild it from scratch.
+One AWS EC2 instance (`ekido-server`, `m7i-flex.large`, Mumbai `ap-south-1`, Elastic IP `3.109.16.158`) runs these systemd units, all enabled at boot. Both `ekido.xyz` (the site) and `api.ekido.xyz` (the API and provider endpoint) point at it. It was set up from scratch on 27 Dec 2026; `infra/server/bootstrap.sh` and `infra/server/restore.sh` rebuild it from scratch.
 
 | Unit | What it is |
 |---|---|
@@ -36,7 +36,7 @@ One AWS EC2 instance (`ekido-server`, `m7i-flex.large`, Mumbai `ap-south-1`, Ela
 | `ekido-monitor.timer` | Health check every 5 minutes |
 | `ekido-backup.timer` | Backup every day at 03:00 UTC |
 | `ekido-retention.timer` | Checkpoint retention every day at 03:30 UTC (see below) |
-| `ekido-autodeploy.timer` | Deploys `main` every 5 minutes when its CI is green |
+| `ekido-autodeploy.timer` | Installs the commits in `deploy.live.json` every 5 minutes, when their CI is green |
 
 Code is in `/opt/ekido` (the dashboard in `/opt/ekido/web`), ops scripts in `/opt/ekido-ops`, and state in `/var/lib/ekido-*`. Keys and settings live in root-only files under `/etc/ekido/`, and their source of truth is AWS SSM Parameter Store (`/ekido/server/*`, SecureString). They are never printed, logged or committed.
 
@@ -129,11 +129,11 @@ Restore drill (safe on a running server, because it restores into a scratch data
 
 For a real restore, stop the coordinator, restore into `ekido` the same way (with `--clean`), and start it again.
 
-## Deploying: automatic, from main
+## Deploying
 
-Merging into `main` deploys itself. Every 5 minutes `ekido-autodeploy.timer` runs `/opt/ekido-ops/ekido-autodeploy.sh` (source: `infra/server/ops/`), which:
+A merge into `main` does not reach the server by itself: a promotion does (see "How live moves"). Every 5 minutes `ekido-autodeploy.timer` runs `/opt/ekido-ops/ekido-autodeploy.sh` (source: `infra/server/ops/`), which:
 
-1. Reads the newest commit on `main` and its CI check runs, anonymously (the repo is public; GitHub holds no credential for this server).
+1. Reads the commits listed in `deploy.live.json` on `main`, and their CI check runs, anonymously (the repo is public; GitHub holds no credential for this server).
 2. Waits while CI runs, and refuses a commit whose CI failed.
 3. Compares the new source with what is running, file by file, and deploys only what changed:
    - **Python services:** waits while any job is unfinished, backs up the running code, swaps it, restarts, and puts the old code back if `/readyz` isn't ready within a minute.
@@ -141,7 +141,7 @@ Merging into `main` deploys itself. Every 5 minutes `ekido-autodeploy.timer` run
 4. Installs web dependency changes with `npm ci` (CI has already built with the new lockfile), keeping the old `node_modules` to put back if anything fails. Python dependency changes (`pyproject.toml`) are refused; deploy those by hand.
 5. Publishes the running commit at `https://api.ekido.xyz/deploy/version.json` (plus `failed_sha` and the reason when a deploy is refused).
 
-The **Deploy** workflow in GitHub Actions waits for that file to show the merged commit, then checks `/readyz` and the main pages; it fails, and GitHub emails you, if the server refused the deploy.
+The **Deploy** workflow in GitHub Actions runs when a promotion is merged, waits for that file to show its commits, then checks `/readyz` and the main pages; it fails, and GitHub emails you, if the server refused the deploy.
 
 ```bash
 sudo DRY_RUN=1 bash /opt/ekido-ops/ekido-autodeploy.sh   # what would happen, changing nothing
@@ -166,7 +166,7 @@ SMTP_PASSWORD=<app password, written by the server from Parameter Store>
 
 - **The app password** lives only in Parameter Store as the SecureString `/ekido/server/smtp-password`. Each server reads it there and writes it into its own env file; it never goes through a laptop, a command line or chat.
   - To rotate it: make a new app password on the team Google account, update the parameter in the console, then run the same server-side step again and restart `ekido-platform`.
-  - Live reads it with its `/ekido/*` permission. Staging has the inline policy `ekido-read-smtp-password`, which covers only this parameter.
+  - Live reads it with its `/ekido/*` permission.
 - **A failed send** answers `503 EMAIL_NOT_SENT` with a plain message, and logs only the error type, never the link or password.
 - **SES is the fallback** (`EMAIL_SENDER=ses`, `EMAIL_REGION=ap-south-1`).
   - `teamekido@gmail.com` is verified there, and production access was requested on 20 Nov. Until AWS grants it, SES delivers only to verified addresses.
@@ -177,7 +177,7 @@ SMTP_PASSWORD=<app password, written by the server from Parameter Store>
 
 ## Python packages on the servers
 
-The autodeploy updates code, but it doesn't install Python packages. When a service adds a dependency, install it in `/opt/ekido/venv` on both servers **before** merging. Otherwise the service restarts into an `ImportError`.
+The autodeploy updates code, but it doesn't install Python packages. When a service adds a dependency, install it in `/opt/ekido/venv` on the server **before** promoting it. Otherwise the service restarts into an `ImportError`.
 
 ```
 sudo /opt/ekido/venv/bin/pip install '<package spec from pyproject.toml>'
@@ -185,15 +185,15 @@ sudo /opt/ekido/venv/bin/pip install '<package spec from pyproject.toml>'
 
 `server/requirements.txt` is what a **new** server gets, so add the package there too. `fpdf2` and `redis` were missing from it until December 2026.
 
-On 20 Nov, `fpdf2>=2.8,<3` (Platform's invoice PDFs) was installed this way. `pyrage` (core v0.4.3's encryption) is still needed before `deploy.json` moves to core v0.4.3.
+On 20 Nov, `fpdf2>=2.8,<3` (Platform's invoice PDFs) was installed this way.
 
 ## Job keys (core v0.4.3, ticket A12)
 
 Each job gets its own age key. The coordinator keeps the secret half only **wrapped**, by KMS, and it refuses to start unless it knows how to wrap: there is no default and no throwaway key, because a wrapper that disappears on a restart would make every job's encrypted data unreadable, with no error until someone tried to read it. Before merging the coordinator change that adds this (ekido-coordinator #13), on **each** server:
 
 1. `sudo /opt/ekido/venv/bin/pip install 'pyrage==1.4.0'` (the autodeploy does not install packages; without it the coordinator restarts into an `ImportError`).
-2. Put `JOB_KEY_WRAP=kms` in `/etc/ekido/coordinator.env` (`KMS_KEY_ID` defaults to `alias/ekido-data` and `KMS_REGION` to `ap-south-1`). `staging.sh` adds the line to staging; on live add it by hand. Never leave it empty: `local` is only for a laptop or a test and needs `LOCAL_WRAP_IDENTITY` (an age secret key) as well.
-3. The server's role must be allowed `kms:Encrypt`, `kms:Decrypt`, `kms:GenerateDataKey` and `kms:DescribeKey` on the key. `aws/kms-hardening.sh` grants that to the role `ekido-server`; check that the staging instance uses a role that has it too (`aws iam get-instance-profile`), or the first job key fails.
+2. Put `JOB_KEY_WRAP=kms` in `/etc/ekido/coordinator.env` (`KMS_KEY_ID` defaults to `alias/ekido-data` and `KMS_REGION` to `ap-south-1`). `aws/fresh-start.sh` writes the line on a new server. Never leave it empty: `local` is only for a laptop or a test and needs `LOCAL_WRAP_IDENTITY` (an age secret key) as well.
+3. The server's role must be allowed `kms:Encrypt`, `kms:Decrypt`, `kms:GenerateDataKey` and `kms:DescribeKey` on the key. `aws/kms-hardening.sh` grants that to the role `ekido-server`.
 4. Restart and check: `sudo systemctl restart ekido-coordinator`, then `/readyz` must answer 200. A missing or bad setting shows up at once in `journalctl -u ekido-coordinator -n 20` as `JOB_KEY_WRAP must be set to 'gcp-kms' or 'kms' ...` (the message never prints a key).
 
 What this does not give you yet: deleting a job's key does not make **older database backups** unreadable, because every job key is wrapped by the same KMS key. That needs a key per customer (an open decision); until then say "removed from our live systems", not "unrecoverable".
@@ -238,32 +238,13 @@ A job stays `VALIDATING` with the money held when the verifiers cannot reach a q
 
 Do not copy a change that needs a new `ekido-core` or a new Python package this way.
 
-## The verifier host (ekido-internal#193)
+## Where the verifiers run (ekido-internal#193)
 
-On 29 Nov live's two verifiers were moved to the **staging server** (units `ekido-livecheck@1` and `@2`, the same keys as `ekido-verifier@1`/`@2`, pointing at `https://api.ekido.xyz/sepolia`) to free RAM and CPU on live. Consequences:
+Both verifiers run on the main server as `ekido-verifier@1` and `@2`. From 29 November to 12 December 2026 they ran on a second host; the steps for that setup are in this file's git history.
 
-- **A second single point of failure.** If that host or those units stop, live has no verifiers and no final check can finish. `ekido-monitor` now reads `GET /verifiers/status` from the coordinator and logs an error ("only N of the M verifiers needed polled in the last 5 minutes") when fewer than a quorum polled for two reads in a row (about 10 minutes). Read it with `journalctl -t ekido-monitor -p err`. Like every monitor message it goes only to the journal: **no one is paged**. A verifier unit that is not enabled on a host is no longer reported as down there.
-- **The verifier code is frozen.** The staging server's autodeploy follows `deploy.json`, not `deploy.live.json`, and its autodeploy is switched off for these units, so their code stays at what was copied by hand (core v0.4.6, ekido-workers fe8723d on 29 Nov). **Before any release that changes the verifier or core (for example the stricter product-descriptions check, ekido-internal#194), the verifier host must be updated first**, or a new quote will be judged by a verifier that does not know its policy hash and refuses it.
-- **Verifier routes are not rate limited per address** any more (coordinator, ekido-internal#193), so live's `RATE_LIMIT_WRITES_PER_MINUTE=600` workaround can go back to the default once that is deployed. That is a change on live: Piyush's "haan".
-
-**Where it is, as set up by hand on 29 Nov (read from the host, no secrets here):**
-
-- **Host:** the staging EC2 instance `i-0b86f32eed4a36619` (Elastic IP 15.207.212.147, ap-south-1). Reach it with SSM, as for live.
-- **Units:** `ekido-livecheck@1` and `ekido-livecheck@2`, enabled. The template is `/etc/systemd/system/ekido-livecheck@.service`, a copy of `ekido-verifier@.service` with three differences: `ExecStart=/opt/ekido/venv/bin/python -m ekido_verifier.worker --coordinator https://api.ekido.xyz/sepolia --device cpu`, `EnvironmentFile=/etc/ekido/livecheck-%i.env`, `StateDirectory=ekido-livecheck-%i` (state in `/var/lib/ekido-livecheck-%i`). The `Requires=ekido-coordinator.service` line was removed: with it, stopping the staging coordinator stopped the verifiers. A drop-in `/etc/systemd/system/ekido-livecheck@.service.d/threads.conf` sets one thread each (`OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`).
-- **Keys and settings:** `/etc/ekido/livecheck-1.env` and `livecheck-2.env` (mode 600). Names inside: `VERIFIER_KEY`, `VERIFIER_RPC_URL`, `VERIFIER_CHAIN_ID`, `VERIFIER_ESCROW_ADDRESS`. The keys are the **same keys as live's** `/etc/ekido/verifier-1.env` and `verifier-2.env`, so the addresses are the ones in live's `VERIFIER_ADDRESSES`. New keys do not work: the coordinator refuses to start when its verifier set differs from the escrow's (the first attempt on 29 Nov was rolled back).
-- **Code:** `/opt/ekido/workers/verifier`, `/opt/ekido/workers/runtime`, `/opt/ekido/packages/ekido_core` (what the staging auto-deploy last installed: core v0.4.6, ekido-workers fe8723d).
-- **Switched off on the host, not deleted:** `ekido-autodeploy.timer`, its own `ekido-verifier@1/@2`, coordinator, platform, web, inference, the assistant engines and the smoke provider. `staging.ekido.xyz` therefore answers nothing.
-- **On live:** `ekido-verifier@1/@2` are disabled. Never run both copies at once: it is the same key.
-- **Not carried over:** the verifiers' state folders. The record of final PASS reports and signed verdicts for jobs checked before the move stayed in live's `/var/lib/ekido-verifier-1` and `-2`, so a settlement of an older job waiting for a signature is refused ("no locally observed final evaluation context").
-
-**To move the verifiers back to live (undo):** on the host `systemctl disable --now ekido-livecheck@1 ekido-livecheck@2`; then on live `systemctl enable --now ekido-verifier@1 ekido-verifier@2`.
-
-**To update the verifier host** (these steps are **not run on that host** yet; the paths above are real):
-1. Find what live should run: `deploy.live.json` in ekido-infra (core and workers commits). Find what the host runs now (the commits above).
-2. Back up: `sudo tar -czf /opt/ekido-backups/livecheck-$(date -u +%Y%m%d-%H%M%S).tgz -C /opt/ekido workers/verifier workers/runtime packages/ekido_core`.
-3. Copy the new `verifier`, `runtime` and, if the release needs it, `ekido_core` from exactly those commits into `/opt/ekido/workers/` and `/opt/ekido/packages/`, and run `/opt/ekido/venv/bin/python -m compileall -q /opt/ekido/workers /opt/ekido/packages`.
-4. `sudo systemctl restart ekido-livecheck@1`, check `GET /verifiers/status` on live, then `@2`.
-5. Write the commits now on the host in the release pull request. **A release that changes how a policy is judged (core scoring versions) must reach this host before the platform that issues it** (ekido-internal#194).
+- **Never run two copies at once:** the same keys must not be used in two places.
+- `ekido-monitor` reads `GET /verifiers/status` and logs an error when fewer than a quorum polled for two reads in a row (about 10 minutes). It goes only to the journal (`journalctl -t ekido-monitor -p err`): no one is paged.
+- The verifiers are updated by the same release as the rest, so a change to core's scoring reaches them together with the platform that uses it (ekido-internal#194).
 
 ## Restarting the server
 
@@ -296,7 +277,7 @@ customer traffic to the new Caddy routes. Install the updated systemd units,
 run `systemctl daemon-reload`, validate the updated Caddyfile, and reload Caddy
 as part of the coordinated rollout. Check `/readyz` on the private
 inference listener, key authorization, usage finalization and a real model
-request on staging; an unconfigured service intentionally returns unavailable.
+request; an unconfigured service intentionally returns unavailable.
 Pending usage reservations need reconciliation after router failures.
 
 ## Assistant engines (llama.cpp)
@@ -320,38 +301,22 @@ sudo bash assistant-engine.sh status
 
 Platform reaches them through `ASSISTANT_GUARD_URL=http://127.0.0.1:8031` and `ASSISTANT_ENGINE_URL=http://127.0.0.1:8032` in `/etc/ekido/platform.env`. Without them, the assistant answers 503 (fail closed).
 
-**Disk:** on 24 Nov staging's root volume was grown from 30 to 49 GB, online, to hold the build and the bake-off candidates.
+**Disk:** the build and the bake-off candidates needed a root volume of about 49 GB (24 Nov).
 
-## Staging and live: what each one runs, and how live moves
+## How live moves
 
-Both servers run the same auto-deploy, but they follow different files (decision of 24 Nov 2026). Before this, both followed `deploy.json`, so every merge reached live within about 5 minutes.
+The server runs exactly the commits in `deploy.live.json`. `deploy.json` lists what may go there: each repo's branch or tag, and the checks that must pass.
 
-| | Follows | Moves when |
-|---|---|---|
-| **Staging** | `deploy.json`: each repo's `main` (core at its tag) | every green merge, within about 5 minutes |
-| **Live** | `deploy.live.json`: an exact commit for every repo | a promotion pull request is merged. Piyush's approval on it is the "haan" |
+**To promote:**
+1. In `ekido-infra`: `python tools/promote.py`. It takes the newest commit of every repo, refuses if any listed check has not passed, rewrites `deploy.live.json` and prints a compare link for every repo that moves. `--check` only compares.
+2. Open a pull request with that file and paste the printed list into it. Piyush approves it (CODEOWNERS), and merging it is the "haan".
+3. Within about 5 minutes the server deploys those commits. The **Deploy** workflow confirms it.
 
-Each server says which it is in `/etc/ekido/environment` (`staging` or `live`; a missing file means staging; any other word is refused, never guessed). `https://<host>/deploy/version.json` now shows `"environment"`.
-
-**To promote (put what staging runs onto live):**
-1. Check staging: the pages work, the PR evidence is in, the nightly privacy test is green.
-2. In `ekido-infra`: `python tools/promote.py`. It rewrites `deploy.live.json` from staging's `version.json` and prints a compare link for every repo that moves.
-3. Open a pull request with that file. Paste the printed list into it. Piyush approves it (CODEOWNERS), and merging it is the "haan".
-4. Within about 5 minutes live deploys exactly those commits, with the same checks as staging. `python tools/promote.py --check` shows whether live matches staging.
+There is no other server to try a change on first. Before promoting, rely on each repo's CI and on running the change locally; after it, open the changed pages on the site.
 
 **To roll back:** open a pull request that puts the previous commits back into `deploy.live.json` (`git revert` of the promotion).
 
 If `version.json` says `failed_sha`, the server refused that release: read `journalctl -u ekido-autodeploy` there, as under "Deploying".
-
-## The `on-staging` label
-
-Off until an operator turns it on, and **only after every organisation member has GitHub two-factor sign-in**: anyone who can label and push can run code on staging.
-
-With it on, staging runs the commit of an open pull request labelled `on-staging` instead of that repo's `main`: one per repo, lowest number first. The commit's own CI must be green. Refused: forks, drafts, other bases, `ekido-infra`, and changes to migrations or dependencies. Removing the label or closing the pull request puts `main` back at the next run. `journalctl -u ekido-autodeploy` shows what was chosen or refused.
-
-Turn on (staging only): `sudo install -m 0755 /opt/ekido/infra-checkout/server/ops/on_staging.py /opt/ekido-ops/on_staging.py && sudo touch /etc/ekido/on-staging` (adjust the source path to where the infra files are). Turn off: `sudo rm /etc/ekido/on-staging`. The script is not updated by the auto-deploy; install it again after a change.
-
-In each repo: call `ekido-ai/ekido-infra/.github/workflows/on-staging.yml@main` from a `pull_request` workflow (types `labeled`, `synchronize`, `edited`, `reopened`) and make "Runs on staging" a required check.
 
 ## Publishing a finished model (serving)
 
@@ -364,7 +329,7 @@ sudo python3 server/inference/publish_model.py unpublish --model-id <id>    # hi
 sudo python3 server/inference/publish_model.py list
 ```
 
-Once per server, before the first publish (not done yet on staging or live):
+Once per server, before the first publish (not done yet):
 1. Install the unit: copy `server/systemd/ekido-engine@.service` to `/etc/systemd/system/`, then `systemctl daemon-reload`.
 2. `llama-server` must be built (`assistant-engine.sh build`) and the user `ekido-llm` must exist.
 3. Platform: `INFERENCE_MODELS_ROOT=/var/lib/ekido-inference-models` and an `INFERENCE_INTERNAL_TOKEN` of 32 or more characters.
