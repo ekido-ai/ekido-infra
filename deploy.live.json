@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "8bb3838f765b8f5cb28e68c02b6b726a19f34810",
+      "ref": "ef9e3d7f690de26e752dddd2cb22ad3c9e75efde",
       "checks": [
         "Scripts"
       ],
