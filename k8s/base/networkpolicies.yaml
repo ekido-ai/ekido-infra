@@ -64,6 +64,9 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: ekido-verifier-2
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-monitor
       ports:
         - protocol: TCP
           port: 8003
@@ -122,6 +125,9 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: ekido-erasure
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-monitor
       ports:
         - protocol: TCP
           port: 8010
@@ -204,6 +210,13 @@ spec:
       ports:
         - protocol: TCP
           port: 3101
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-monitor
+      ports:
+        - protocol: TCP
+          port: 3101
 ---
 # Verifiers: pull-only (no ingress). Egress to coordinator (8003) and HTTPS (RPC, S3, HuggingFace).
 apiVersion: networking.k8s.io/v1
@@ -267,3 +280,67 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+---
+# Retention CronJob: pull-only (no ingress). Egress to external Postgres (5432) and HTTPS (S3).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: retention
+  namespace: ekido
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-retention
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        # External Postgres; narrow cidr to the Postgres host /32 in overlays/live.
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# Monitor CronJob: pull-only (no ingress). Egress to coordinator (8003), platform (8010), and web (3101).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monitor
+  namespace: ekido
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-monitor
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-coordinator
+      ports:
+        - protocol: TCP
+          port: 8003
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-platform
+      ports:
+        - protocol: TCP
+          port: 8010
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-web
+      ports:
+        - protocol: TCP
+          port: 3101

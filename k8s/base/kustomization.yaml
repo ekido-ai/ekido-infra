@@ -13,4 +13,6 @@ resources:
   - web.yaml
   - verifiers.yaml
   - erasure.yaml
+  - retention.yaml
+  - monitor.yaml
   - ingress.yaml

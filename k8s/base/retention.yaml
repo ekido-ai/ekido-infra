@@ -1,0 +1,76 @@
+# Daily checkpoint retention (dry run by default, equivalent to server/systemd/ekido-retention.{service,timer}).
+# Uses the coordinator image without COORDINATOR_PRIVATE_KEY.
+# Add "--apply" to args only after reviewing dry-run logs.
+# Note: mounts ekido-coordinator-data (ReadWriteOnce), which works alongside ekido-coordinator on a
+# single-node cluster; multi-node clusters need pod co-location or ReadWriteMany storage for local blobs.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ekido-retention
+  namespace: ekido
+  labels:
+    app.kubernetes.io/name: ekido-retention
+spec:
+  schedule: "30 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ekido-retention
+        spec:
+          serviceAccountName: ekido-retention
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          priorityClassName: ekido-low
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: retention
+              image: ghcr.io/ekido-ai/ekido-coordinator:0000000000000000000000000000000000000000
+              command:
+                - python
+                - -m
+                - ekido_coordinator.retention
+              env:
+                - name: ARTIFACT_DIR
+                  value: /data/artifacts
+              envFrom:
+                - secretRef:
+                    name: ekido-coordinator-db
+                - secretRef:
+                    name: ekido-storage-env
+                    optional: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: ekido-coordinator-data
+            - name: tmp
+              emptyDir: {}
