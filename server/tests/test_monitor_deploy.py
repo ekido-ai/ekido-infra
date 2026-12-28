@@ -29,6 +29,12 @@ class MonitorTests(unittest.TestCase):
         out = subprocess.run([sys.executable, "-c", code], input=body, capture_output=True, text=True, check=True).stdout
         self.assertEqual(out.strip(), "database: unreachable")
 
+    def test_optional_webhook_is_https_only_and_deduplicated(self):
+        self.assertIn("[ -f /etc/ekido/monitor.env ]", SCRIPT)
+        self.assertIn("https://*)", SCRIPT)
+        self.assertIn('"$OUT/alerted"', SCRIPT)
+        self.assertNotIn("logger -t ekido-monitor -p user.warning \"$ALERT_WEBHOOK_URL", SCRIPT)
+
 
 if __name__ == "__main__":
     unittest.main()

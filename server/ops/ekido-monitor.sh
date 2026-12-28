@@ -43,10 +43,29 @@ for url in "https://$SITE_HOST/" "https://$API_HOST/sepolia/healthz"; do
 done
 free_pct=$(df --output=pcent / | tail -1 | tr -dc '0-9'); [ "$free_pct" -lt 85 ] || problems+=("root disk ${free_pct}% used")
 now=$(date -u +%FT%TZ)
+ALERT_WEBHOOK_URL=""
+[ -f /etc/ekido/monitor.env ] && . /etc/ekido/monitor.env
+send_alert() {
+  local payload="$1"
+  case "$ALERT_WEBHOOK_URL" in
+    https://*) curl -fsS -m 10 -H 'Content-Type: application/json' -d "$payload" "$ALERT_WEBHOOK_URL" >/dev/null 2>&1 || logger -t ekido-monitor -p user.warning "alert webhook delivery failed" ;;
+    "") ;;
+    *) logger -t ekido-monitor -p user.warning "ALERT_WEBHOOK_URL ignored (must use https://)" ;;
+  esac
+}
 if [ ${#problems[@]} -eq 0 ]; then
   printf '{"checked":"%s","ok":true,"problems":[]}\n' "$now" > "$OUT/last.json"
   logger -t ekido-monitor -p user.info "all healthy"
+  if [ -f "$OUT/alerted" ]; then
+    rm -f "$OUT/alerted"
+    send_alert "$(python3 -c 'import json,sys; print(json.dumps({"ok":True,"text":"Ekido monitor recovered: all healthy","checked":sys.argv[1],"problems":[]}))' "$now")"
+  fi
 else
-  printf '%s\n' "${problems[@]}" | python3 -c 'import json,sys; print(json.dumps({"checked":sys.argv[1],"ok":False,"problems":[l.strip() for l in sys.stdin if l.strip()]}))' "$now" > "$OUT/last.json"
+  payload=$(printf '%s\n' "${problems[@]}" | python3 -c 'import json,sys; ps=[l.strip() for l in sys.stdin if l.strip()]; print(json.dumps({"ok":False,"checked":sys.argv[1],"text":"Ekido monitor alert: " + "; ".join(ps),"problems":ps}))' "$now")
+  printf '%s\n' "$payload" > "$OUT/last.json"
   for p in "${problems[@]}"; do logger -t ekido-monitor -p user.err "$p"; done
+  if [ ! -f "$OUT/alerted" ]; then
+    : > "$OUT/alerted"
+    send_alert "$payload"
+  fi
 fi
