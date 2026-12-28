@@ -119,6 +119,9 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: ekido-inference
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-erasure
       ports:
         - protocol: TCP
           port: 8010
@@ -223,6 +226,41 @@ spec:
       ports:
         - protocol: TCP
           port: 8003
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# Erasure CronJob: pull-only (no ingress). Egress to platform (8010), external Postgres (5432), and HTTPS (S3).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: erasure
+  namespace: ekido
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ekido-erasure
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ekido-platform
+      ports:
+        - protocol: TCP
+          port: 8010
+    - to:
+        # External Postgres; narrow cidr to the Postgres host /32 in overlays/live.
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 5432
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

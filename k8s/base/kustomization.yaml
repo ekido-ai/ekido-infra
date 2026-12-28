@@ -12,4 +12,5 @@ resources:
   - inference.yaml
   - web.yaml
   - verifiers.yaml
+  - erasure.yaml
   - ingress.yaml
