@@ -376,6 +376,19 @@ sudo python3 server/inference/publish_model.py unpublish --model-id <id>    # hi
 sudo python3 server/inference/publish_model.py list
 ```
 
+**It happens by itself.** Every 2 minutes `ekido-autopublish.timer` runs `/opt/ekido-ops/inference/host_passed_model.py`:
+- It takes the newest passed language model, converts it as the user `ekido-llm`, and publishes it for test keys. This takes a few minutes.
+- One model is hosted at a time. When the new one answers, the one before it stops and its copy is removed. Its owner can still download it.
+- It waits while a final check is running or when less than 4 GB of memory is free. Only the 0.5B model fits on this server.
+- When a customer deletes their data, their hosted model goes too.
+
+```bash
+sudo python3 /opt/ekido-ops/inference/host_passed_model.py --dry-run   # what would it do now?
+journalctl -u ekido-autopublish -n 50
+ls /var/lib/ekido-models/not-hosted                                    # jobs that failed, with the reason; delete a file to try again
+```
+The auto-deploy updates the scripts, not the unit files. The commands above and below are for doing it by hand.
+
 Once per server, before the first publish:
 ```bash
 sudo bash server/install-serving.sh                          # builds llama-server, adds the user, the unit and both settings files
@@ -383,7 +396,7 @@ sudo systemctl restart ekido-platform ekido-inference
 ```
 It only adds what is missing, so it is safe to run again. Until a model is published, `/readyz` of the Inference service answers 503: that is expected.
 
-**What the customer sees.** `GET /v1/jobs/<job>` says `serving`: `pending` for up to 60 minutes after the job settles, `ready` when the manifest is there and the engine answers its health check, otherwise `unavailable`. Publishing is still done by hand, so a passed model shows `unavailable` after an hour if nobody publishes it. The job page then offers a test or a live key, whichever the model's `--mode` accepts.
+**What the customer sees.** `GET /v1/jobs/<job>` says `serving`: `pending` for up to 60 minutes after the job settles, `ready` when the manifest is there and the engine answers its health check, otherwise `unavailable`. A model that can't be hosted here shows `unavailable` after an hour; the download still works. For a hosted model the job page offers a test or a live key, whichever the model's `--mode` accepts.
 
 Memory: each engine may use up to 3 GB, so a server with 8 GB holds one or two besides everything else.
 
