@@ -79,9 +79,11 @@ for f in package.json package-lock.json; do same "$SRC/apps/web-combined/$f" "$W
 for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-restore.sh ekido-monitor.sh; do
   [ -f "$SRC/infra/server/ops/$f" ] && ! cmp -s <(sed 's/\r$//' "$SRC/infra/server/ops/$f") "$OPS/$f" && OPS_CHANGED+=("$f")
 done
+# The scripts that host a passed model (ekido-autopublish.service runs them).
+HOSTING=no; same "$SRC/infra/server/inference" "$OPS/inference" || HOSTING=yes
 # The web build script sets the addresses baked into the site, so a change to it means a rebuild.
 [[ " ${OPS_CHANGED[*]} " == *" ekido-web-deploy.sh "* ]] && WEB=yes
-log "${SHA:0:7}: python=$PY web=$WEB web_dependencies=$DEPS ops=${OPS_CHANGED[*]:-none}"
+log "${SHA:0:7}: python=$PY web=$WEB web_dependencies=$DEPS ops=${OPS_CHANGED[*]:-none} hosting=$HOSTING"
 [ "$DRY" = 1 ] && { log "dry run: stopping before any change"; exit 0; }
 
 # ── 2b. Ops scripts: run the release's own deploy, backup and monitor scripts ──
@@ -95,6 +97,13 @@ for f in "${OPS_CHANGED[@]}"; do
   chmod 0755 "$tmp"; mv "$tmp" "$OPS/$f"
   log "${SHA:0:7}: installed ops/$f"
 done
+
+if [ "$HOSTING" = yes ]; then
+  python3 -m compileall -q "$SRC/infra/server/inference" >/dev/null || fail "${SHA:0:7}: the hosting scripts do not compile; kept the installed ones"
+  mkdir -p "$OPS/inference"
+  rsync -a --delete --chmod=D755,F644 --exclude __pycache__ "$SRC/infra/server/inference/" "$OPS/inference/"
+  log "${SHA:0:7}: installed the hosting scripts"
+fi
 
 # ── 3. Python services ──────────────────────────────────────────────────────
 UNITS=(ekido-coordinator ekido-platform ekido-verifier@1 ekido-verifier@2 ekido-smoke-provider)

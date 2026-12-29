@@ -1,11 +1,16 @@
 [Unit]
-Description=Ekido automatic model publisher (processes queued GGUF specs via publish_model.py)
+Description=Ekido model hosting: publishes the newest passed model, then any queued GGUF
 After=ekido-platform.service ekido-inference.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /opt/ekido/server/inference/auto_publish.py
+ExecStart=/usr/bin/python3 /opt/ekido-ops/inference/host_passed_model.py
+ExecStart=/usr/bin/python3 /opt/ekido-ops/inference/auto_publish.py
 Nice=10
+TimeoutStartSec=1h
+# Merging a 0.5B model takes about 3 GB. If memory runs out, stop this first: it starts again by itself.
+MemoryMax=5G
+OOMScoreAdjust=800
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

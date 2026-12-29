@@ -98,6 +98,8 @@ mkdir -p "$OPS"
 for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-restore.sh ekido-monitor.sh; do
   sed 's/\r$//' "$SRC/infra/server/ops/$f" > "$OPS/$f"; chmod 0755 "$OPS/$f"; bash -n "$OPS/$f"
 done
+mkdir -p "$OPS/inference"
+rsync -a --chmod=D755,F644 --exclude __pycache__ "$SRC/infra/server/inference/" "$OPS/inference/"
 
 echo "== auto-deploy state"
 mkdir -p /var/lib/ekido-autodeploy/public && chmod 755 /var/lib/ekido-autodeploy /var/lib/ekido-autodeploy/public
@@ -119,5 +121,5 @@ systemctl reload caddy || systemctl restart caddy
 systemctl daemon-reload
 systemctl enable ekido-coordinator ekido-platform ekido-inference ekido-verifier@1 ekido-verifier@2 ekido-web \
   ekido-smoke-provider ekido-autodeploy.timer ekido-backup.timer ekido-monitor.timer \
-  ekido-retention.timer ekido-erasure.timer ekido-reconcile.timer >/dev/null 2>&1
+  ekido-retention.timer ekido-erasure.timer ekido-reconcile.timer ekido-autopublish.timer >/dev/null 2>&1
 echo "Bootstrap done for release ${SHA:0:7}. Next: secrets, data, escrow ABI, then start the services."
