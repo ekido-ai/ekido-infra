@@ -42,7 +42,7 @@ bucket() {  # bucket <name> <lifecycle rules>
 
 base() {
   echo "== buckets"
-  bucket "$BACKUPS" '{"Rules":[{"ID":"db-90d","Status":"Enabled","Filter":{"Prefix":"db/"},"Expiration":{"Days":90}},{"ID":"artifacts-180d","Status":"Enabled","Filter":{"Prefix":"artifacts/"},"Expiration":{"Days":180}}]}'
+  bucket "$BACKUPS" '{"Rules":[{"ID":"db-30d","Status":"Enabled","Filter":{"Prefix":"db/"},"Expiration":{"Days":30}},{"ID":"artifacts-30d","Status":"Enabled","Filter":{"Prefix":"artifacts/"},"Expiration":{"Days":30}}]}'
   bucket "$CHECKPOINTS" '{"Rules":[{"ID":"purge-quarantine-30d","Status":"Enabled","Filter":{"Prefix":"quarantine/"},"Expiration":{"Days":30}},{"ID":"abort-incomplete-uploads","Status":"Enabled","Filter":{"Prefix":""},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}'
 
   echo "== the server's role"
