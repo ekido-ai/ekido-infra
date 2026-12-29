@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "c0e58105e4ac328dd16c14ba070da5345726e24e",
+      "ref": "7b3839c1b8bf711d9a4dd58db7911e9de2e1ef5a",
       "checks": [
         "Scripts"
       ],
@@ -30,7 +30,7 @@
     {
       "name": "coordinator",
       "repo": "ekido-ai/ekido-coordinator",
-      "ref": "f73262391d12d8f0718b44a4ab4100299c85ebc8",
+      "ref": "727514a3b22a735fb71e4563fdad71c97bf5be83",
       "checks": [
         "Python (coordinator)",
         "Postgres"
@@ -49,7 +49,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "13eceb070b3393d91e1231a02bbd756c9cabfc2e",
+      "ref": "202f0ee64403e75884d24303e23ad07d05d63d55",
       "checks": [
         "Python (platform)",
         "Postgres"
@@ -64,7 +64,7 @@
     {
       "name": "workers",
       "repo": "ekido-ai/ekido-workers",
-      "ref": "59eb227ac5de2674d2074ab880a1a8bcc62c10a1",
+      "ref": "3c90ec91a4b3e61b5054e33c2c8c84f50e85324c",
       "checks": [
         "Python (agent)",
         "Python (runtime)",
@@ -88,7 +88,7 @@
     {
       "name": "inference",
       "repo": "ekido-ai/ekido-inference",
-      "ref": "db2454db49d007a94dbaf2d4da59d795d9060ee4",
+      "ref": "3971990d2fabc9b30d0afb7d948eee76649a4c8c",
       "checks": [
         "Inference (Rust)"
       ],
@@ -110,7 +110,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "a51a7ce210ee886c397523bb1e3681726200d7da",
+      "ref": "346f65290f03fc72c13dca9a1da577a9c7dc6b7c",
       "checks": [
         "Web app"
       ],
