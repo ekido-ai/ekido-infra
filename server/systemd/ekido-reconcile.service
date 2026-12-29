@@ -1,0 +1,26 @@
+[Unit]
+Description=Ekido payment reconciliation (Razorpay against our orders and ledger; finishes missed refunds of late payments)
+After=network-online.target postgresql.service ekido-platform.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The same user, state folder, settings and database as ekido-platform. It exits with 1 when something doesn't match, and
+# ekido-monitor then reports it. What it does: apps/platform/ekido_platform/reconcile.py.
+DynamicUser=true
+User=ekido-platform
+WorkingDirectory=/opt/ekido/apps/platform
+StateDirectory=ekido-platform
+StateDirectoryMode=0700
+Environment=PYTHONPATH=/opt/ekido/apps/platform:/opt/ekido/packages/ekido_core
+Environment=DATABASE_URL=sqlite:////var/lib/ekido-platform/platform.db
+EnvironmentFile=-/etc/ekido/platform.env
+EnvironmentFile=-/etc/ekido/database-platform.env
+ExecStart=/opt/ekido/venv/bin/python -m ekido_platform.reconcile
+TimeoutStartSec=10min
+Nice=10
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

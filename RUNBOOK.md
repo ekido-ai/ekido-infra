@@ -38,10 +38,11 @@ One AWS EC2 instance (`ekido-server`, `m7i-flex.large` with 8 GB of memory, Mumb
 | `ekido-smoke-provider` | Small CPU provider so the network has one online |
 | `postgresql` | Local Postgres database `ekido` (`coordinator` and `platform` schemas, localhost only) |
 | `valkey-server` | Optional local cache for Platform (localhost only, password-protected, memory-capped) |
-| `ekido-monitor.timer` | Every 5 minutes: do the services answer, and did the last backup, retention and erasure runs work? It writes only to the journal |
+| `ekido-monitor.timer` | Every 5 minutes: do the services answer, and did the last backup, retention, erasure and reconciliation runs work? It writes only to the journal |
 | `ekido-backup.timer` | Backup every day at 03:00 UTC |
 | `ekido-retention.timer` | Checkpoint retention every day at 03:30 UTC (the unit file is a dry run; live runs it with `--apply`) |
 | `ekido-erasure.timer` | Carries out customers' "delete my data" every 15 minutes |
+| `ekido-reconcile.timer` | Every hour: compares the last 7 days of Razorpay payments with our orders and ledger, and finishes missed refunds of late payments. A failed run means something doesn't match: `journalctl -u ekido-reconcile -n 5` lists the order ids |
 | `ekido-autodeploy.timer` | Installs the commits in `deploy.live.json` every 5 minutes, when their CI is green |
 
 Code lives in `/opt/ekido` (the web app in `/opt/ekido/web`, the inference binary in `/opt/ekido/bin/ekido-inference`), ops scripts in `/opt/ekido-ops`, and state in `/var/lib/ekido-*`. Keys and settings live in root-only files under `/etc/ekido/`, sourced from AWS SSM Parameter Store (`/ekido/server/*`, SecureString). They are never printed, logged or committed.

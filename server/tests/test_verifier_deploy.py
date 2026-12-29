@@ -13,6 +13,10 @@ class VerifierDeploy(unittest.TestCase):
         self.assertIn("StateDirectoryMode=0700", unit)
         self.assertIn("Environment=VERIFIER_STATE_DIR=/var/lib/ekido-verifier-%i", unit)  # the same folder the verifier reads
 
+    def test_the_two_verifiers_do_not_fight_over_the_two_cpus(self):
+        unit = (SERVER / "systemd" / "ekido-verifier@.service").read_text(encoding="utf-8")
+        self.assertIn("Environment=OMP_NUM_THREADS=1", unit)
+
     def test_the_runbook_states_the_majority_rule_and_who_it_is_for(self):
         text = (SERVER.parent / "RUNBOOK.md").read_text(encoding="utf-8")
         for needle in ("## Verifiers: keep the quorum a majority", "`quorum * 2 > number of verifiers`", "`setVerifiers`", "VERIFIER_STATE_DIR"):

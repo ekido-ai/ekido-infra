@@ -22,6 +22,8 @@ OOMScoreAdjust=500
 # with nothing else to do, a check still runs at full speed.
 CPUWeight=20
 Nice=10
+# Two verifiers share this server's two CPUs. One thread each: with PyTorch's default of two each, they slow each other down.
+Environment=OMP_NUM_THREADS=1
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

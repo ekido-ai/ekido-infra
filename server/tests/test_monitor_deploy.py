@@ -15,7 +15,7 @@ class MonitorTests(unittest.TestCase):
 
     def test_the_timers_whose_failure_nobody_would_see_are_watched(self):
         tasks = re.search(r"^for task in (.+); do$", SCRIPT, re.M).group(1).split()
-        self.assertEqual(tasks, ["ekido-backup", "ekido-retention", "ekido-erasure"])
+        self.assertEqual(tasks, ["ekido-backup", "ekido-retention", "ekido-erasure", "ekido-reconcile"])
         for task in tasks:
             self.assertTrue((SERVER / "systemd" / f"{task}.timer").is_file(), task)
 
