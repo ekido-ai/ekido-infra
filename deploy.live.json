@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "388a8c35e42e6aaa8464ee9e29024e7e9ed6b8ec",
+      "ref": "dcb275784d6264d95035bc3936895d824a1d51bc",
       "checks": [
         "Scripts"
       ],
@@ -30,7 +30,7 @@
     {
       "name": "coordinator",
       "repo": "ekido-ai/ekido-coordinator",
-      "ref": "45c135f5764d4a9ece4b5df9646185a0690af680",
+      "ref": "ef90e498c81f8058ddaacd47eb05034227406b1e",
       "checks": [
         "Python (coordinator)",
         "Postgres"
@@ -49,7 +49,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "987c249c98f6dc13050ffffff43a3bd832847afe",
+      "ref": "2b90a89f4d686fb9ac8cea3dc73b44376fd5e591",
       "checks": [
         "Python (platform)",
         "Postgres"

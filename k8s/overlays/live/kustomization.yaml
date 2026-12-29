@@ -7,9 +7,9 @@ resources:
 # Promote one service by changing its newTag line in a reviewed PR.
 images:
   - name: ghcr.io/ekido-ai/ekido-coordinator
-    newTag: 45c135f5764d4a9ece4b5df9646185a0690af680
+    newTag: ef90e498c81f8058ddaacd47eb05034227406b1e
   - name: ghcr.io/ekido-ai/ekido-platform
-    newTag: 987c249c98f6dc13050ffffff43a3bd832847afe
+    newTag: 2b90a89f4d686fb9ac8cea3dc73b44376fd5e591
   - name: ghcr.io/ekido-ai/ekido-inference
     newTag: 03551cf564fa303f1a9f9961adc114a366965dac
   - name: ghcr.io/ekido-ai/ekido-web
