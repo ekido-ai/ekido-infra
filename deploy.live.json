@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "388a8c35e42e6aaa8464ee9e29024e7e9ed6b8ec",
+      "ref": "739904e2adf437b5674be9f17438077f8953bb50",
       "checks": [
         "Scripts"
       ],
@@ -30,7 +30,7 @@
     {
       "name": "coordinator",
       "repo": "ekido-ai/ekido-coordinator",
-      "ref": "45c135f5764d4a9ece4b5df9646185a0690af680",
+      "ref": "4c72ab4f7881aaa36559d9e78ea467682fec3b77",
       "checks": [
         "Python (coordinator)",
         "Postgres"
@@ -49,7 +49,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "987c249c98f6dc13050ffffff43a3bd832847afe",
+      "ref": "057e1fbc7df5b431d26957bdc043bbee7f67745d",
       "checks": [
         "Python (platform)",
         "Postgres"
@@ -64,7 +64,7 @@
     {
       "name": "workers",
       "repo": "ekido-ai/ekido-workers",
-      "ref": "7450cf09574dabcb9c23d470865ece6588816248",
+      "ref": "e34869c0a096cfb911efd284485a703b6ede3054",
       "checks": [
         "Python (agent)",
         "Python (runtime)",
@@ -108,9 +108,36 @@
       ]
     },
     {
+      "name": "devices",
+      "repo": "ekido-ai/ekido-devices",
+      "ref": "dc169e0bc8d88847a3051fceb560e1dbcb20ea70",
+      "checks": [
+        "Devices (Rust)",
+        "With the Platform"
+      ],
+      "map": [
+        [
+          "Cargo.toml",
+          "apps/devices/Cargo.toml"
+        ],
+        [
+          "Cargo.lock",
+          "apps/devices/Cargo.lock"
+        ],
+        [
+          "core",
+          "apps/devices/core"
+        ],
+        [
+          "server",
+          "apps/devices/server"
+        ]
+      ]
+    },
+    {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "438a0fbf0d2dca4e300a35a6112502e9fff6758a",
+      "ref": "a6bb95b80ce0c3e3189eae3feed196746caab297",
       "checks": [
         "Web app"
       ],
