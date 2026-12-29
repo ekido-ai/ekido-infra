@@ -156,6 +156,7 @@ if [ "$PY" = yes ]; then
     tar -xzf "$K/code.tgz" -C "$APP"; systemctl restart "${UNITS[@]}"; ready || true
     fail "${SHA:0:7}: /readyz not ready after restart; previous code restored"
   fi
+  systemctl try-restart ekido-devices 2>/dev/null || true   # it lists the Platform's sample rows when it starts
   log "${SHA:0:7}: python services deployed (backup $K)"
 fi
 
@@ -192,6 +193,31 @@ if ! same "$SRC/apps/inference" "$APP/apps/inference"; then
     fail "${SHA:0:7}: inference didn't answer /healthz; previous binary restored"
   fi
   log "${SHA:0:7}: inference deployed"
+fi
+
+# ── 4c. Phone service (Rust): only where install-devices.sh has set it up. Built and swapped in like inference ──
+if [ -s /etc/ekido/devices.env ] && [ -d "$SRC/apps/devices" ] && { [ ! -x /opt/ekido/bin/ekido-devices ] || ! same "$SRC/apps/devices" "$APP/apps/devices"; }; then
+  CARGO=/root/.cargo/bin/cargo
+  [ -x "$CARGO" ] || fail "${SHA:0:7}: the phone service changed but Rust isn't installed; run bootstrap.sh"
+  mkdir -p "$APP/apps/devices" /opt/ekido/bin
+  rsync -a --delete --exclude target "$SRC/apps/devices/" "$APP/apps/devices/"
+  if ! (cd "$APP/apps/devices" && CARGO_TARGET_DIR=/var/cache/ekido-devices-build nice "$CARGO" build --release --locked -q -p ekido-devices); then
+    # Forget the source, or the next release would think that this code is what runs.
+    rm -f "$APP/apps/devices/Cargo.lock"
+    fail "${SHA:0:7}: phone service build failed; previous binary kept"
+  fi
+  BIN=/opt/ekido/bin/ekido-devices
+  [ -x "$BIN" ] && cp -a "$BIN" "$BIN.previous"
+  install -m 0755 /var/cache/ekido-devices-build/release/ekido-devices "$BIN"
+  systemctl restart ekido-devices || true
+  ok=no
+  for _ in $(seq 1 30); do [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8030/readyz)" = 200 ] && { ok=yes; break; }; sleep 1; done
+  if [ "$ok" != yes ]; then
+    rm -f "$APP/apps/devices/Cargo.lock"
+    if [ -x "$BIN.previous" ]; then install -m 0755 "$BIN.previous" "$BIN"; systemctl restart ekido-devices || true; else rm -f "$BIN"; systemctl stop ekido-devices; fi
+    fail "${SHA:0:7}: the phone service didn't answer /readyz; previous binary restored"
+  fi
+  log "${SHA:0:7}: phone service deployed"
 fi
 
 # ── 5. Record it ────────────────────────────────────────────────────────────

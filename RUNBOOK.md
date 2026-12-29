@@ -33,6 +33,7 @@ One AWS EC2 instance (`ekido-server`, `m7i-flex.large` with 8 GB of memory, Mumb
 | `ekido-coordinator` | Coordinator for Base Sepolia, on port 8003 behind `/sepolia/*` |
 | `ekido-platform` | Platform API (accounts, teams, API keys, billing), on port 8010 behind `/sepolia/v1/*` (except inference routes) |
 | `ekido-inference` | Rust model router, on port 8020 behind `/sepolia/v1/chat/completions` and `/sepolia/v1/models/*/predict` |
+| `ekido-devices` | Rust phone service, on port 8030 behind `/devices/v1/*`. Only where `install-devices.sh` was run |
 | `ekido-verifier@1`, `@2` | Two verifiers, each with its own key and system user |
 | `ekido-web` | Next.js web app, on port 3101 |
 | `ekido-smoke-provider` | Small CPU provider so the network has one online |
@@ -401,3 +402,24 @@ It only adds what is missing, so it is safe to run again. Until a model is publi
 Memory: each engine may use up to 3 GB, so a server with 8 GB holds one or two besides everything else.
 
 If memory runs out all the same, the kernel stops the engines, the assistant, the verifiers and the smoke provider before the Coordinator and the Platform (`OOMScoreAdjust` in `server/systemd/`). They start again by themselves. `bootstrap.sh` installs the unit files; the auto-deploy does not, so on a running server copy the changed ones to `/etc/systemd/system/` and run `systemctl daemon-reload`. Each service follows it from its next restart.
+
+## The phone service (bulk runs)
+
+[ekido-devices](https://github.com/ekido-ai/ekido-devices) hands rows of our own sample to invited phones. It runs on port 8030, on this machine only. Phones reach `https://api.ekido.xyz/devices/v1/`; its `/internal` side has no route. It is off until it is set up:
+
+1. Put `ekido-devices` in `deploy.live.json` (`tools/promote.py`) and wait until that release is live.
+2. Copy the model to the server and run, from a copy of this repo: `sudo bash server/install-devices.sh <model.gguf> <sha256>`. The model file becomes public.
+3. The auto-deploy builds the service within minutes: `curl -s http://127.0.0.1:8030/readyz`.
+4. `sudo systemctl restart ekido-platform`. From then on the site offers bulk runs.
+
+**Invite a phone** (works once; the answer is the code to type in the app). The token goes through a pipe, so it never shows in the process list:
+
+```bash
+sudo sh -c '. /etc/ekido/devices.env; printf "X-Internal-Token: %s" "$EKIDO_DEVICES_INTERNAL_TOKEN" | curl -s -X POST -H @- http://127.0.0.1:8030/internal/invites'
+```
+
+**See or block phones:** the same way, with `GET /internal/devices` and `POST /internal/devices/<id>/block`.
+
+**Switch it off:** move `/etc/ekido/devices-platform.env` away, restart `ekido-platform`, then `systemctl disable --now ekido-devices`. Its tables stay.
+
+**Backups** hold its tables. On a new server run `ONLY=devices bash server/postgres.sh` before a restore; the restore says so if the login is missing.

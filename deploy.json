@@ -13,6 +13,8 @@
      "map": [["agent", "workers/agent"], ["runtime", "workers/runtime"], ["verifier", "workers/verifier"]]},
     {"name": "inference", "repo": "ekido-ai/ekido-inference", "ref": "heads/main", "checks": ["Inference (Rust)"],
      "map": [["Cargo.toml", "apps/inference/Cargo.toml"], ["Cargo.lock", "apps/inference/Cargo.lock"], ["src", "apps/inference/src"]]},
+    {"name": "devices", "repo": "ekido-ai/ekido-devices", "ref": "heads/main", "checks": ["Devices (Rust)", "With the Platform"],
+     "map": [["Cargo.toml", "apps/devices/Cargo.toml"], ["Cargo.lock", "apps/devices/Cargo.lock"], ["core", "apps/devices/core"], ["server", "apps/devices/server"]]},
     {"name": "web", "repo": "ekido-ai/ekido-web", "ref": "heads/main", "checks": ["Web app"],
      "map": [[".", "apps/web-combined"]]}
   ]

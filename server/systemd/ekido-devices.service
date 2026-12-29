@@ -1,0 +1,32 @@
+[Unit]
+Description=Ekido Devices service (Rust; hands small pieces of bulk runs to phones; /devices/v1/* through Caddy)
+After=network-online.target postgresql.service
+Wants=network-online.target
+# install-devices.sh writes these two. Without them the service stays off.
+ConditionPathExists=/etc/ekido/devices.env
+ConditionPathExists=/etc/ekido/database-devices.env
+
+[Service]
+DynamicUser=true
+User=ekido-devices
+StateDirectory=ekido-devices
+StateDirectoryMode=0700
+Environment=EKIDO_DEVICES_ADDR=127.0.0.1:8030
+Environment=EKIDO_DEVICES_SAMPLES=/var/lib/ekido-devices/samples.txt
+Environment=RUST_LOG=info
+# Its shared token with the Platform, and its own database login, which sees only the devices schema.
+EnvironmentFile=/etc/ekido/devices.env
+EnvironmentFile=/etc/ekido/database-devices.env
+# The hashes of the only rows that may go to phones, made from the Platform's own sample at every start, so the two can't differ.
+ExecStartPre=/bin/sh -c 'PYTHONPATH=/opt/ekido/apps/platform:/opt/ekido/packages/ekido_core /opt/ekido/venv/bin/python -m ekido_platform.bulk_samples > /var/lib/ekido-devices/samples.txt && [ -s /var/lib/ekido-devices/samples.txt ]'
+ExecStart=/opt/ekido/bin/ekido-devices
+Restart=on-failure
+RestartSec=10
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

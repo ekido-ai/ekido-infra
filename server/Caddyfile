@@ -42,6 +42,16 @@
 			reverse_proxy 127.0.0.1:8010
 		}
 	}
+	# Phones: the public half of the phone service, and the model file they download. Its /internal half stays on this machine.
+	handle /devices/v1/* {
+		uri strip_prefix /devices
+		reverse_proxy 127.0.0.1:8030
+	}
+	handle_path /devices/models/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		root * /var/lib/ekido-phone-models
+		file_server
+	}
 	handle_path /sepolia/* {
 		reverse_proxy 127.0.0.1:8003
 	}
