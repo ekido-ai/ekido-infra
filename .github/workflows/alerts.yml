@@ -1,0 +1,50 @@
+name: Alerts
+
+# Opens one ticket when the live network, the nightly end-to-end tests or a deploy check fails on main, and closes it when that check
+# passes again. A repeated failure adds nothing: the ticket is already open. It runs no code from the failed run.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] nothing is checked out, and only runs on main are read
+    workflows: [Uptime, End to end, Deploy]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: alerts-${{ github.event.workflow_run.name }}
+  cancel-in-progress: false
+
+jobs:
+  ticket:
+    name: Ticket
+    if: github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NAME: ${{ github.event.workflow_run.name }}
+      RESULT: ${{ github.event.workflow_run.conclusion }}
+      RUN: ${{ github.event.workflow_run.html_url }}
+      OWNER: piyushgargog
+    steps:
+      - name: Open or close the ticket
+        run: |
+          title="Alert: $NAME is failing"
+          open=$(gh issue list --state open --label alert --limit 100 --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          case "$RESULT" in
+            failure | timed_out | startup_failure)
+              if [ -n "$open" ]; then echo "Ticket $open is already open."; exit 0; fi
+              gh label create alert --color B60205 --description "Opened by the alerts bot" --force
+              gh issue create --title "$title" --label alert --assignee "$OWNER" --body "**$NAME** failed on \`main\`: $RUN
+
+          Start with \`RUNBOOK.md\`. This ticket closes by itself when $NAME passes again."
+              ;;
+            success)
+              if [ -n "$open" ]; then gh issue close "$open" --comment "$NAME passes again: $RUN"; fi
+              ;;
+            *) echo "Nothing to do for: $RESULT" ;;
+          esac
