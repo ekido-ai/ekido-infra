@@ -88,7 +88,7 @@ Every day at 03:00 UTC, `/opt/ekido-ops/ekido-backup.sh` (source: `server/ops/ek
 
 Only root can read `/var/backups/ekido`: a dump holds every customer's data.
 
-The server's IAM role can add and read objects in the backup bucket but cannot delete them. The bucket expires database snapshots after 90 days and artifact copies after 180 days.
+The server's IAM role can add and read objects in the backup bucket but cannot delete them. The bucket expires everything 30 days after its upload; the daily backup uploads artifacts still in use again. The copies on the server follow the same 30 days, so a customer's deleted data is out of every backup after about 30 days.
 
 Run a backup now:
 
