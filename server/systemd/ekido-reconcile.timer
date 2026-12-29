@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Ekido payment reconciliation every hour
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

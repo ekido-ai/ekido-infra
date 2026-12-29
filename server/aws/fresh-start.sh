@@ -149,7 +149,7 @@ systemctl daemon-reload
 ready ekido-platform 8010
 ready ekido-coordinator 8003
 systemctl restart ekido-inference ekido-web ekido-verifier@1 ekido-verifier@2
-systemctl enable --now ekido-backup.timer ekido-monitor.timer ekido-retention.timer ekido-erasure.timer
+systemctl enable --now ekido-backup.timer ekido-monitor.timer ekido-retention.timer ekido-erasure.timer ekido-reconcile.timer
 sleep 8
 for u in ekido-coordinator ekido-platform ekido-inference ekido-web ekido-verifier@1 ekido-verifier@2; do echo "$u: $(systemctl is-active "$u" || true)"; done
 

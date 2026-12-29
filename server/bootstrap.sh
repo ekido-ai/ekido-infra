@@ -119,5 +119,5 @@ systemctl reload caddy || systemctl restart caddy
 systemctl daemon-reload
 systemctl enable ekido-coordinator ekido-platform ekido-inference ekido-verifier@1 ekido-verifier@2 ekido-web \
   ekido-smoke-provider ekido-autodeploy.timer ekido-backup.timer ekido-monitor.timer \
-  ekido-retention.timer ekido-erasure.timer >/dev/null 2>&1
+  ekido-retention.timer ekido-erasure.timer ekido-reconcile.timer >/dev/null 2>&1
 echo "Bootstrap done for release ${SHA:0:7}. Next: secrets, data, escrow ABI, then start the services."

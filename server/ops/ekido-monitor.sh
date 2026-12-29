@@ -16,7 +16,7 @@ for svc in ekido-coordinator ekido-platform ekido-verifier@1 ekido-verifier@2 ek
   systemctl is-active --quiet "$svc" || problems+=("service $svc is $(systemctl is-active "$svc")")
 done
 # Work that runs on a timer: a failed run stays failed until the next good one. A timer this server does not have is not a problem.
-for task in ekido-backup ekido-retention ekido-erasure; do
+for task in ekido-backup ekido-retention ekido-erasure ekido-reconcile; do
   systemctl is-enabled --quiet "$task.timer" 2>/dev/null || continue
   systemctl is-active --quiet "$task.timer" || problems+=("$task.timer is enabled but not running")
   ! systemctl is-failed --quiet "$task.service" || problems+=("the last run of $task failed: journalctl -u $task")
