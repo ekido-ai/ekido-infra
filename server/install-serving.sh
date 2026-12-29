@@ -3,7 +3,7 @@
 #
 # Automates the manual "Once per server, before the first publish" steps in
 # ekido-infra's RUNBOOK ("Publishing a finished model (serving)"):
-#   1. llama-server built (server/assistant/assistant-engine.sh build -> /opt/llama.cpp/bin/llama-server)
+#   1. llama-server built, and the one package its converter needs (server/assistant/assistant-engine.sh build -> /opt/llama.cpp/bin/llama-server)
 #   2. the ekido-llm user exists
 #   3. the ekido-engine@.service unit installed + daemon-reload
 #   4. /etc/ekido/inference.env with the authority URL and a shared internal token,
@@ -33,6 +33,17 @@ if [ -x /opt/llama.cpp/bin/llama-server ]; then
   echo "already built: /opt/llama.cpp/bin/llama-server"
 else
   bash "$INFRA_ROOT/server/assistant/assistant-engine.sh" build
+fi
+
+# llama.cpp's converter imports sentencepiece for every model, also for those that don't use it. It gets a folder of its
+# own: the packages in /opt/ekido/venv decide the checkers' scores, so nothing is added there.
+if [ -d /opt/llama.cpp/convert-packages/sentencepiece ]; then
+  echo "converter package already installed"
+else
+  /opt/ekido/venv/bin/python -m pip install -q --no-deps --only-binary :all: --require-hashes --target /opt/llama.cpp/convert-packages \
+    -r <(echo "sentencepiece==0.2.1 --hash=sha256:0cdfecef430d985f1c2bcbfff3defd1d95dae876fbd0173376012d2d7d24044b")
+  chmod -R a+rX /opt/llama.cpp/convert-packages
+  echo "converter package installed"
 fi
 
 echo "== 2. ekido-llm user =="
