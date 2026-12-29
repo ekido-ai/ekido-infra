@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "466c5792d044dcfba3ec03c0a20aa5556e989f2a",
+      "ref": "55c1e88cfbf0a4fc1977ab0fbfdc906481a6922c",
       "checks": [
         "Scripts"
       ],
@@ -49,7 +49,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "255f7d11b606b39c75de8251dd94a26981915bef",
+      "ref": "9e3be9c818652e89dab879a491cc01335128bc78",
       "checks": [
         "Python (platform)",
         "Postgres"
