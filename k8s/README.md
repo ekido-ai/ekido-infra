@@ -17,6 +17,9 @@ The live server does **not** run on Kubernetes yet; it runs systemd services (se
   - `inference.yaml` — `ekido-inference` Deployment (`replicas: 1`), Service on 8020.
   - `web.yaml` — `ekido-web` Deployment (`replicas: 1`), Service on 3101.
   - `verifiers.yaml` — `ekido-verifier-1` and `ekido-verifier-2` Deployments (`replicas: 1`, `Recreate`, separate identities and PVCs).
+  - `erasure.yaml` — `ekido-erasure` CronJob (runs `ekido_coordinator.erasure_worker --once` every 15 minutes without `COORDINATOR_PRIVATE_KEY`).
+  - `retention.yaml` — `ekido-retention` CronJob (runs `ekido_coordinator.retention` daily at 03:30 UTC, dry run by default).
+  - `monitor.yaml` — `ekido-monitor` CronJob (checks coordinator, platform, web readiness and verifier polling every 5 minutes).
   - `ingress.yaml` — one `networking.k8s.io/v1` Ingress for `api.ekido.xyz` and `ekido.xyz`.
 - `k8s/overlays/live/kustomization.yaml` — pins every image to a full 40-character commit tag (matching `deploy.live.json`) and documents where cluster-dependent patches go.
 
@@ -80,7 +83,7 @@ Create these Secrets in namespace `ekido` before deploying. Never commit values.
 |---|---|---|---|
 | `ekido-coordinator-env` | `ekido-coordinator` | No | `CHAIN_ID`, `RPC_URL`, `ESCROW_ADDRESS`, `EXPLORER_URL`, `VERIFIER_ADDRESSES`, `VERIFIER_QUORUM`, `PROTOCOL_FEE_BPS`, `PROTOCOL_FEE_RECIPIENT`, `INDEX_ENABLED`, `INDEX_ADDRESSES`, `INDEX_FROM_BLOCK`, `INDEX_RPC_URL`, `PUBLIC_READ`, `CORS_ORIGINS`, `JOB_KEY_WRAP`, `KMS_KEY_ID`, `KMS_REGION`, `LOCAL_WRAP_IDENTITY`, `COORDINATOR_PRIVATE_KEY`, `API_TOKEN`, `PLATFORM_INTERNAL_TOKEN`, `ENCRYPT_CHECKPOINTS`, `MAX_JOB_STORAGE_BYTES`, `MAX_PENDING_UPLOAD_BYTES`, `FINAL_EVALUATION_TIMEOUT_SECONDS`, `ABANDON_STUCK_CHECKS_AFTER_HOURS`, `DISTILLATION_ENABLED`, `ESCROW_ARTIFACT` |
 | `ekido-coordinator-db` | `ekido-coordinator` (and `migrate`) | No | `DATABASE_URL` |
-| `ekido-storage-env` | `ekido-coordinator` | Yes | `ARTIFACT_S3_BUCKET`, `ARTIFACT_S3_REGION` |
+| `ekido-storage-env` | `ekido-coordinator`, `ekido-erasure` | Required for `ekido-erasure` | `ARTIFACT_S3_BUCKET` (explicitly set empty string for local storage only), `ARTIFACT_S3_REGION` |
 | `ekido-platform-env` | `ekido-platform` | No | `SITE_URL`, `CORS_ORIGINS`, `EMAIL_FROM`, `EMAIL_SENDER`, `EMAIL_REGION`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_STARTER`, `RAZORPAY_PLAN_BUSINESS`, `ADMIN_EMAILS`, `INTERNAL_TOKEN`, `SELLER_NAME`, `SELLER_GSTIN`, `INVOICE_TEST_MODE`, `COORDINATOR_TOKEN`, `SESSION_COOKIE_SECURE` |
 | `ekido-platform-db` | `ekido-platform` (and `migrate`) | No | `DATABASE_URL` |
 | `ekido-valkey-env` | `ekido-platform` | Yes | `VALKEY_URL` |
@@ -120,10 +123,10 @@ Add these in `k8s/overlays/live` once the ingress controller is chosen:
 ## Open items
 
 - Choose the cluster target and patch `storageClassName`, `ingressClassName`, `tls`, ingress-controller namespace in `NetworkPolicy`, and tight Postgres/Valkey `ipBlock` CIDRs in `k8s/overlays/live`.
-- `ekido-inference` (`src/gateway.rs`) and `ekido-platform` (`v1_inference_authority.py`) reject non-loopback URLs for `EKIDO_INFERENCE_AUTHORITY_URL` and `engine_url`. Until changed (or co-located in one pod), inference stays unconfigured (`/healthz` 200, `/readyz` 503).
+- `ekido-inference` and `ekido-platform` already accept configured non-loopback service DNS names via `EKIDO_INFERENCE_ALLOWED_HOSTS` and `INFERENCE_ALLOWED_ENGINE_HOSTS` (default empty allows loopback only). Set matching internal DNS names when deploying inference and platform as separate pods.
 - Coordinator `caller_ip` and `RateLimiter` only trust `X-Forwarded-For` from loopback; behind a Kubernetes Ingress controller, traffic arrives from the ingress pod IP, so all clients may share one rate-limit bucket until proxy handling is updated.
 - The coordinator needs a ConfigMap `ekido-contracts` with the escrow's public ABI, made once per cluster from the file on the present server: `kubectl -n ekido create configmap ekido-contracts --from-file=GPUChainEscrow.json=<path>`.
-- The image tags in the overlay are the commits that run on systemd today. Their images don't exist yet: images are built from the first `main` commit that has a Dockerfile, so the first deploy needs a promotion.
+- The image tags in `k8s/overlays/live/kustomization.yaml` match `deploy.live.json` and exist in `ghcr.io/ekido-ai` (built by each repo's `Image` workflow).
 - AWS IAM credentials (for KMS job-key wrapping, S3 checkpoints, SES) currently come from the EC2 instance role; decide workload identity / IRSA vs Secret for Kubernetes.
-- Not yet migrated into `k8s/`: `ekido-smoke-provider`, `ekido-backup` CronJob, `ekido-retention` CronJob, `ekido-erasure` CronJob (without it, "delete my data" deletes nothing), `ekido-monitor` CronJob, `ekido-engine@` (`llama.cpp`), and `ekido-assistant` / `ekido-assistant-guard`.
+- Not yet migrated into `k8s/`: `ekido-smoke-provider`, `ekido-backup` CronJob (needs a dedicated `pg_dump` + AWS CLI image or managed Postgres PITR; the coordinator image does not include `pg_dump`), `ekido-engine@` (`llama.cpp`), and `ekido-assistant` / `ekido-assistant-guard`. (`ekido-erasure`, `ekido-retention`, and `ekido-monitor` CronJobs are in `k8s/base/`; on multi-node clusters ensure co-location or ReadWriteMany storage for `ekido-coordinator-data`.)
 - Measure real CPU and memory usage of coordinator, web, and CPU verifiers during LLM verification and tune requests/limits.

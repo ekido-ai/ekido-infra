@@ -1,0 +1,11 @@
+[Unit]
+Description=Ekido automatic model publisher (processes queued GGUF specs via publish_model.py)
+After=ekido-platform.service ekido-inference.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/ekido/server/inference/auto_publish.py
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true

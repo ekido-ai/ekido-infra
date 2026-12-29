@@ -68,6 +68,15 @@ class Promote(unittest.TestCase):
             with self.subTest(results=results), self.assertRaisesRegex(ValueError, r"ekido-platform: Python \(platform\)"):
                 promote.newest(DEPLOY, fake_github(results))
 
+    def test_the_kubernetes_images_are_the_commits_live_runs(self):
+        live = json.loads((ROOT / "deploy.live.json").read_text(encoding="utf-8"))
+        text = promote.OVERLAY.read_text(encoding="utf-8")
+        self.assertEqual(promote.pin_images(text, live), text)
+        moved = json.loads(json.dumps(live).replace(next(e["ref"] for e in live["repos"] if e["repo"].endswith("workers")), "5" * 40))
+        self.assertIn("ekido-verifier\n    newTag: " + "5" * 40, promote.pin_images(text, moved))
+        with self.assertRaisesRegex(ValueError, "ekido-web"):
+            promote.pin_images(text.replace("ekido-ai/ekido-web", "ekido-ai/other"), live)
+
     def test_summary_links_the_compare_page_for_what_moves(self):
         old = promote.build_live_manifest(DEPLOY, {**PINNED, "ekido-ai/ekido-platform": "4" * 40})
         new = promote.build_live_manifest(DEPLOY, PINNED)

@@ -107,6 +107,7 @@ VERIFIERS="$(address verifier-1-key),$(address verifier-2-key)"
     echo EMAIL_SENDER=none   # never "log" here: that would write working sign-in links to the journal
   fi
   printf 'RAZORPAY_KEY_ID=%s\nRAZORPAY_KEY_SECRET=%s\nRAZORPAY_WEBHOOK_SECRET=%s\n' "${S[razorpay-key-id]}" "${S[razorpay-key-secret]}" "${S[razorpay-webhook-secret]}"
+  echo DATA_KEY_WRAP=kms   # customer datasets are stored locked; without this line the locked ones can't be read
   admins=$(printf '%s' "${S[admin-emails]}" | admin_emails)
   printf 'ADMIN_EMAILS=%s\n' "$admins"
 } > /etc/ekido/platform.env

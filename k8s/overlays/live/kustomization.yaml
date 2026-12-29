@@ -3,19 +3,19 @@ kind: Kustomization
 resources:
   - ../../base
 
-# Pinned full 40-character commit tags matching deploy.live.json.
+# Pinned full 40-character commit tags matching deploy.live.json. tools/promote.py writes both; a test compares them.
 # Promote one service by changing its newTag line in a reviewed PR.
 images:
   - name: ghcr.io/ekido-ai/ekido-coordinator
-    newTag: 13ac08cfe3bb1cc4df11b93ce55b4ad7611557f1
+    newTag: f73262391d12d8f0718b44a4ab4100299c85ebc8
   - name: ghcr.io/ekido-ai/ekido-platform
-    newTag: b036d77909c0e07923b72fc7e8b8f2cbcc3b362d
+    newTag: 13eceb070b3393d91e1231a02bbd756c9cabfc2e
   - name: ghcr.io/ekido-ai/ekido-inference
-    newTag: 37aea3148eb43f89d2eb759e9d0f6b6247c73236
+    newTag: db2454db49d007a94dbaf2d4da59d795d9060ee4
   - name: ghcr.io/ekido-ai/ekido-web
-    newTag: 3fad78b1f0babea7631f089e20ea9e1b4bf15d6a
+    newTag: a51a7ce210ee886c397523bb1e3681726200d7da
   - name: ghcr.io/ekido-ai/ekido-verifier
-    newTag: fdbb8ff87441662a67a7f08512e2e87ab1e1cb66
+    newTag: 59eb227ac5de2674d2074ab880a1a8bcc62c10a1
 
 # Cluster-dependent settings go here once the cluster target (k3s vs managed) is decided:
 #

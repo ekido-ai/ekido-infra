@@ -136,7 +136,7 @@ printf '<%s>' "${S[admin-emails]}"
 class Packages(unittest.TestCase):
     def test_verifier_libraries_are_pinned(self):
         lines = read("requirements.txt").splitlines()
-        for pin in ("transformers==5.23.0", "peft==0.22.0"):
+        for pin in ("transformers==5.25.0", "peft==0.22.0"):
             self.assertEqual(lines.count(pin), 1)
 
     def test_what_the_services_import_is_pinned_for_a_new_server(self):
