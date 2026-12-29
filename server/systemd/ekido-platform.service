@@ -23,6 +23,8 @@ ExecStartPre=/bin/sh -c '[ -s /etc/ekido/database-platform.env ] || exit 0; exec
 ExecStart=/opt/ekido/venv/bin/python -m uvicorn ekido_platform.main:create_app --factory --host 127.0.0.1 --port 8010
 Restart=on-failure
 RestartSec=10
+# If the server runs out of memory, the kernel stops the services with the highest score first. This one holds the money's state.
+OOMScoreAdjust=-500
 # A hard cap: a leak or a flood restarts this service instead of starving the coordinator or the database.
 MemoryMax=512M
 NoNewPrivileges=true

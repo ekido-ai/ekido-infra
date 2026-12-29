@@ -1,45 +1,75 @@
-"""Promote to live: write deploy.live.json from what staging is running right now.
+"""Promote to live: write deploy.live.json from the newest commit of every repo whose checks passed.
 
-    python tools/promote.py                       # staging's version.json -> deploy.live.json, with a summary
-    python tools/promote.py --check               # exit 1 if live's file differs from staging (nothing is written)
-    python tools/promote.py --from-url URL        # another version.json (for example live's own, to start the file)
+    python tools/promote.py            # deploy.json's branches and tags -> deploy.live.json, with a summary
+    python tools/promote.py --check    # exit 1 if live's file differs from them (nothing is written)
 
-Live runs the exact commits listed in deploy.live.json (see ekido-release.sh), and nothing else. This tool copies the
-commit staging reports for every repo into that file, keeping each repo's checks and file map from deploy.json. The
-change goes through a pull request that Piyush reviews (CODEOWNERS), so "live changes" always means "Piyush said haan",
-with the list of what moves in the pull request. It prints a GitHub compare link for every repo that moves.
+The server runs the exact commits listed in deploy.live.json (see ekido-release.sh), and nothing else. This tool asks
+GitHub for the newest commit of every branch or tag in deploy.json, refuses if any check listed there has not passed on
+that commit, and pins them, keeping each repo's checks and file map. The change goes through a pull request that Piyush
+reviews (CODEOWNERS), so "live changes" always means "Piyush said haan", with the list of what moves in the pull
+request. It prints a GitHub compare link for every repo that moves.
 
-Only HTTPS is used, and the version.json must list a commit for every repo in deploy.json.
+Everything it reads is public. GITHUB_TOKEN is used when it is set, only to raise GitHub's rate limit.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STAGING = "https://staging.ekido.xyz/deploy/version.json"
+API = "https://api.github.com"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
-def build_live_manifest(deploy: dict, version: dict) -> dict:
-    """deploy.json's repos, each pinned to the commit `version` says it runs."""
-    repos = version.get("repos")
-    if not isinstance(repos, dict):
-        raise ValueError("version.json has no 'repos'")
+def github(path: str) -> dict:
+    headers = {"User-Agent": "ekido-promote", "Accept": "application/vnd.github+json"}
+    if os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    with urllib.request.urlopen(urllib.request.Request(API + path, headers=headers), timeout=30) as response:
+        return json.loads(response.read())
+
+
+def not_passed(entry: dict, runs: list[dict]) -> list[str]:
+    """The checks in deploy.json that did not succeed on this commit. A check that never ran counts as not passed."""
+    problems = []
+    for name in entry["checks"]:
+        results = [run.get("conclusion") or run.get("status") for run in runs if run.get("name") == name]
+        if not results or any(result != "success" for result in results):
+            problems.append(f"{entry['repo']}: {name} is {', '.join(map(str, results)) or 'missing'}")
+    return problems
+
+
+def newest(deploy: dict, get=github) -> dict[str, str]:
+    """Each repo's newest commit, or ValueError naming every check that has not passed."""
+    commits, problems = {}, []
+    for entry in deploy["repos"]:
+        # The full refs/ form: GitHub finds "heads/main" without it, but not "tags/v0.4.7".
+        sha = get(f"/repos/{entry['repo']}/commits/refs/{entry['ref']}").get("sha")
+        if not isinstance(sha, str) or not SHA.match(sha):
+            raise ValueError(f"GitHub gave no commit for {entry['repo']} {entry['ref']}")
+        commits[entry["repo"]] = sha
+        if entry["checks"]:
+            problems += not_passed(entry, get(f"/repos/{entry['repo']}/commits/{sha}/check-runs?per_page=100")["check_runs"])
+    if problems:
+        raise ValueError("not ready for live:\n  " + "\n  ".join(problems))
+    return commits
+
+
+def build_live_manifest(deploy: dict, commits: dict[str, str]) -> dict:
+    """deploy.json's repos, each pinned to its commit."""
     live = {"_about": ("What live runs: exact commits, moved only by a reviewed promotion (tools/promote.py). "
                        "Same checks and file map as deploy.json."),
-            "_promoted_from": {"release": version.get("sha"), "environment": version.get("environment"),
-                               "deployed_at": version.get("deployed_at")},
             "repos": []}
     for entry in deploy["repos"]:
-        sha = repos.get(entry["repo"])
+        sha = commits.get(entry["repo"])
         if not isinstance(sha, str) or not SHA.match(sha):
-            raise ValueError(f"version.json has no commit for {entry['repo']}")
+            raise ValueError(f"no commit for {entry['repo']}")
         live["repos"].append({**entry, "ref": sha})
     return live
 
@@ -59,39 +89,42 @@ def summary(old: dict | None, new: dict) -> list[str]:
     return lines
 
 
-def fetch(url: str) -> dict:
-    if not url.startswith("https://"):
-        raise ValueError("only https URLs are used")
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ekido-promote"}), timeout=30) as response:
-        body = response.read(1_000_001)
-    if len(body) > 1_000_000:
-        raise ValueError("version.json is too large")
-    return json.loads(body)
+OVERLAY = ROOT / "k8s" / "overlays" / "live" / "kustomization.yaml"
+IMAGE_OF = {"ekido-coordinator": "ekido-coordinator", "ekido-platform": "ekido-platform", "ekido-inference": "ekido-inference",
+            "ekido-web": "ekido-web", "ekido-workers": "ekido-verifier"}
+
+
+def pin_images(text: str, live: dict) -> str:
+    """The Kubernetes overlay with every image at the commit live runs. An image missing from the overlay is an error."""
+    for entry in live["repos"]:
+        image = IMAGE_OF.get(entry["repo"].split("/")[1])
+        if image is None:
+            continue
+        text, found = re.subn(rf"(name: ghcr\.io/ekido-ai/{image}\n\s+newTag: )[0-9a-f]{{40}}", rf"\g<1>{entry['ref']}", text)
+        if found != 1:
+            raise ValueError(f"{OVERLAY.name} has {found} tags for {image}, expected 1")
+    return text
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--from-url", default=STAGING)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     deploy = json.loads((ROOT / "deploy.json").read_text(encoding="utf-8"))
     path = ROOT / "deploy.live.json"
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-    version = fetch(args.from_url)
-    if version.get("failed_sha") and version.get("failed_sha") == version.get("sha"):
-        raise ValueError("that server refused its newest release; promote something it actually runs")
-    new = build_live_manifest(deploy, version)
-    lines = summary(old, new)
+    new = build_live_manifest(deploy, newest(deploy))
     same = old is not None and [(e["repo"], e["ref"]) for e in old["repos"]] == [(e["repo"], e["ref"]) for e in new["repos"]]
-    print(f"{'Live already matches' if same else 'Live would move to'} {args.from_url} (release {version.get('sha')}):")
-    print("\n".join(lines))
+    print("Live already has the newest commits:" if same else "Live would move to:")
+    print("\n".join(summary(old, new)))
     if args.check:
         return 0 if same else 1
     if same:
         print("Nothing to promote.")
         return 0
     path.write_text(json.dumps(new, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    print(f"\nWrote {path.name}. Open a pull request with it; Piyush's approval is the 'haan'.")
+    OVERLAY.write_text(pin_images(OVERLAY.read_text(encoding="utf-8"), new), encoding="utf-8", newline="\n")
+    print(f"\nWrote {path.name} and the image tags of k8s/overlays/live. Open a pull request with both; Piyush's approval is the 'haan'.")
     return 0
 
 

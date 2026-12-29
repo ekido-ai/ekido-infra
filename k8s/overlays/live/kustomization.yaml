@@ -1,0 +1,54 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+
+# Pinned full 40-character commit tags matching deploy.live.json. tools/promote.py writes both; a test compares them.
+# Promote one service by changing its newTag line in a reviewed PR.
+images:
+  - name: ghcr.io/ekido-ai/ekido-coordinator
+    newTag: f73262391d12d8f0718b44a4ab4100299c85ebc8
+  - name: ghcr.io/ekido-ai/ekido-platform
+    newTag: 13eceb070b3393d91e1231a02bbd756c9cabfc2e
+  - name: ghcr.io/ekido-ai/ekido-inference
+    newTag: db2454db49d007a94dbaf2d4da59d795d9060ee4
+  - name: ghcr.io/ekido-ai/ekido-web
+    newTag: a51a7ce210ee886c397523bb1e3681726200d7da
+  - name: ghcr.io/ekido-ai/ekido-verifier
+    newTag: 59eb227ac5de2674d2074ab880a1a8bcc62c10a1
+
+# Cluster-dependent settings go here once the cluster target (k3s vs managed) is decided:
+#
+# 1. Storage class for ekido-coordinator-data, ekido-verifier-1-data, ekido-verifier-2-data:
+#    patches:
+#      - target: { kind: PersistentVolumeClaim, name: "ekido-.*" }
+#        patch: |-
+#          - op: add
+#            path: /spec/storageClassName
+#            value: local-path   # or managed cluster storage class
+#
+# 2. Ingress class, TLS certificates, and controller-specific rules (strip /sepolia,
+#    regex match for /sepolia/v1/models/[A-Za-z0-9_-]+/predict, 308 redirect from
+#    api.ekido.xyz non-API paths to ekido.xyz, gzip, security headers, remove Server
+#    header, WebSocket upgrades):
+#    patches:
+#      - target: { kind: Ingress, name: ekido }
+#        patch: |-
+#          - op: add
+#            path: /spec/ingressClassName
+#            value: traefik   # or nginx / managed ingress class
+#          - op: add
+#            path: /spec/tls
+#            value:
+#              - hosts: [api.ekido.xyz, ekido.xyz]
+#                secretName: ekido-tls
+#          # Add cert-manager or controller annotations here.
+#
+# 3. NetworkPolicy ingress controller namespace (replaces placeholder "ingress-controller")
+#    and tight CIDR blocks for external Postgres (5432) and Valkey (6379):
+#    patches:
+#      - target: { kind: NetworkPolicy, name: "coordinator|platform|inference|web" }
+#        patch: |-
+#          - op: replace
+#            path: /spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+#            value: kube-system   # k3s Traefik; or ingress-nginx

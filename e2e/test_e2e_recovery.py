@@ -1,9 +1,6 @@
 """Gate G2, for real: a running coordinator, separate agent processes, and a real kill.
 
-Nothing is mocked except the workload, which is the CPU synthetic one so this runs without a GPU.
-
-    docker run --rm -v <repo>:/repo -w /repo -e PYTHONPATH=apps/coordinator:packages/ekido_core:workers/agent:workers/runtime \
-      ekido-test:cpu python -m unittest tests/test_e2e_recovery.py
+Nothing is mocked except the workload, which is the CPU synthetic one so this runs without a GPU. Run it with `e2e/run.py`.
 """
 
 import json
@@ -18,6 +15,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
+import pyrage
 from eth_account import Account
 
 from ekido_core.gpck import manifest_hash  # noqa: F401  (import check for the test environment)
@@ -51,23 +49,31 @@ class Cluster(unittest.TestCase):
         self.base = f"http://127.0.0.1:{self.port}"
         self.processes = {}
         self.addCleanup(self.stop_all)
-        env = {**os.environ, "PYTHONPATH": PYTHONPATH, "DATABASE_URL": f"sqlite:///{self.root}/test.db", "DEMO_MODE": "1", "ARTIFACT_DIR": str(self.root / "artifacts"), "PYTHONDONTWRITEBYTECODE": "1", **self.server_env}
+        self.env = {**os.environ, "PYTHONPATH": PYTHONPATH, "DATABASE_URL": f"sqlite:///{self.root}/test.db", "DEMO_MODE": "1", "ARTIFACT_DIR": str(self.root / "artifacts"), "PYTHONDONTWRITEBYTECODE": "1",
+               "JOB_KEY_WRAP": "local", "LOCAL_WRAP_IDENTITY": str(pyrage.x25519.Identity.generate()), **self.server_env}  # The coordinator refuses to start without a key wrapper.
         self.logs = open(self.root / "server.log", "wb")
         self.addCleanup(self.logs.close)
+        self.start_server()
+
+    def start_server(self):
         self.processes["server"] = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "--factory", "ekido_coordinator.main:create_app", "--port", str(self.port), "--log-level", "warning"],
-            env=env, stdout=self.logs, stderr=subprocess.STDOUT, cwd=self.root,
+            env=self.env, stdout=self.logs, stderr=subprocess.STDOUT, cwd=self.root,
         )
         self.wait_for(lambda: self.get("/healthz")["status"] == "ok", "server start", 90)  # Imports are slow when memory is tight.
 
     def stop_all(self):
-        for process in self.processes.values():
-            if process.poll() is None:
-                if os.name == "nt":
-                    # An agent's runtime is its child, and Windows doesn't kill children with their parent.
-                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
-                process.kill()
-                process.wait(timeout=10)
+        for name in self.processes:
+            self.stop(name)
+
+    def stop(self, name):
+        process = self.processes[name]
+        if process.poll() is None:
+            if os.name == "nt":
+                # An agent's runtime is its child, and Windows doesn't kill children with their parent.
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+            process.kill()
+            process.wait(timeout=10)
 
     def remove_tmp(self):
         """Windows can't delete a file still open. A runtime whose agent was killed holds one until its lease runs out."""
@@ -97,6 +103,9 @@ class Cluster(unittest.TestCase):
         deadline = time.monotonic() + timeout  # Not time.time(): the Docker VM's wall clock can jump.
         last = None
         while time.monotonic() < deadline:
+            if self.processes["server"].poll() is not None:
+                last = "the coordinator stopped"  # Say so now, not after the whole timeout.
+                break
             try:
                 if check():
                     return
@@ -105,7 +114,7 @@ class Cluster(unittest.TestCase):
             time.sleep(interval)
         server_log = (self.root / "server.log").read_text(errors="replace")[-2500:]
         runtime_logs = "\n".join(f"[{p.parent.name}]\n{p.read_text(errors='replace')[-1500:]}" for p in self.root.rglob("runtime.log"))
-        self.fail(f"timed out waiting for {what} (last error: {last})\n--- server log\n{server_log}\n--- agent logs\n{self.agent_logs()}\n--- runtime logs\n{runtime_logs}")
+        self.fail(f"gave up waiting for {what} (last error: {last})\n--- server log\n{server_log}\n--- agent logs\n{self.agent_logs()}\n--- runtime logs\n{runtime_logs}")
 
     def agent_logs(self):
         logs = [*self.root.glob("agent_*.log"), *self.root.glob("verifier_*.log")]
@@ -126,11 +135,19 @@ class Cluster(unittest.TestCase):
         self.wait_for(lambda: self.provider(provider["provider_id"])["status"] == "ONLINE", f"agent {name} online", 30)
         return provider["provider_id"]
 
+    def assert_devices_keep_nothing(self):
+        """Only two logs stay on a device after its run: no rows, no checkpoints, no model."""
+        def kept():
+            return [str(p.relative_to(self.root)) for p in self.root.glob("agent_*/*/attempt_*/*") if p.name not in ("runtime.log", "events.jsonl")]
+
+        self.assertTrue(list(self.root.glob("agent_*/*/attempt_*/runtime.log")), "no run folder found, so this proves nothing")
+        self.wait_for(lambda: not kept(), "the devices to delete the job's files", 30)
+
     def provider(self, provider_id):
         return next(p for p in self.get("/providers") if p["provider_id"] == provider_id)
 
-    def create_job(self, spec=None):
-        return self.post("/jobs", {"workload": spec or job_spec(), "policy": {"metric": "accuracy"}, "budget_usdc": "5", "deadline_seconds": 1800})["job_id"]
+    def create_job(self, spec=None, budget="5"):
+        return self.post("/jobs", {"workload": spec or job_spec(), "policy": {"metric": "accuracy"}, "budget_usdc": budget, "deadline_seconds": 1800})["job_id"]
 
     def state(self, job_id):
         return self.get(f"/jobs/{job_id}")["state"]
@@ -183,6 +200,7 @@ class EndToEnd(Cluster):
         self.assertEqual(chain, sorted(chain, reverse=True))
         self.assertEqual(self.get(f"/jobs/{job}")["fencing_token"], 2)
         self.assertNotEqual(self.provider(b)["status"], "OFFLINE")
+        self.assert_devices_keep_nothing()
 
     def test_a_replacement_can_be_killed_too(self):
         # The kill must reach whoever is running the job now, not a worker that was already replaced.
@@ -237,6 +255,45 @@ class EndToEnd(Cluster):
         with self.assertRaises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(req, timeout=10)
         self.assertEqual(caught.exception.code, 401)
+
+
+class CoordinatorRestart(Cluster):
+    """Every deploy restarts the Coordinator, which only remembers in memory which device runs what."""
+
+    def running_job(self, total, every=25, budget="5"):
+        self.a = self.add_provider("a", 6144, "0.001", kind="REAL")
+        self.b = self.add_provider("b", 3072, "0.002")
+        job = self.create_job(job_spec(total, every), budget=budget)
+        self.post(f"/jobs/{job}/activate")
+        self.assertEqual(self.get(f"/jobs/{job}")["fencing_token"], 1, msg=json.dumps(self.events(job))[:1500])
+        self.wait_for(lambda: len(self.committed(job)) >= 2, "two checkpoints before the restart")
+        return job
+
+    def test_a_device_that_reconnects_keeps_its_job(self):
+        job = self.running_job(total=200_000, every=500, budget="500")  # never finishes here
+        self.stop("server")
+        self.start_server()
+        time.sleep(30)  # the Coordinator looks for vanished devices 20 seconds after it starts
+        seen = len(self.committed(job))
+        self.wait_for(lambda: len(self.committed(job)) > seen, "the same run to go on")
+        self.assertEqual(self.state(job), "RUNNING")
+        self.assertEqual(self.get(f"/jobs/{job}")["fencing_token"], 1)
+        self.assertEqual(self.events(job, "failure.detected"), [])
+        self.assertEqual(len({c["signer"] for c in self.committed(job)}), 1)
+
+    def test_a_device_that_never_comes_back_is_replaced(self):
+        job = self.running_job(total=1000)
+        self.stop("server")
+        self.stop("a")
+        self.start_server()
+        self.wait_for(lambda: self.events(job, "failure.detected"), "the missing device to be noticed", 60)
+        self.assertEqual(self.events(job, "failure.detected")[0]["data"]["provider_id"], self.a)
+        self.wait_for(lambda: self.state(job) in ("VALIDATING", "COMPLETED", "FAILED"), "the replacement to finish", 240)
+        self.assertNotEqual(self.state(job), "FAILED")
+        checkpoints = self.committed(job)
+        self.assertEqual(checkpoints[-1]["logical_step"], 1000)
+        self.assertEqual(len({c["signer"] for c in checkpoints}), 2, "the replacement must continue the first device's work")
+        self.assertEqual(self.get(f"/jobs/{job}")["fencing_token"], 2)
 
 
 if __name__ == "__main__":

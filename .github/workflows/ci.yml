@@ -14,12 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Every shell script parses
         run: |
           set -e
           for f in $(git ls-files '*.sh'); do bash -n "$f" && echo "ok $f"; done
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Every Python file compiles
@@ -30,9 +32,72 @@ jobs:
           echo '0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75  /tmp/caddy.tar.gz' | sha512sum -c -
           mkdir /tmp/caddy-test && tar -xzf /tmp/caddy.tar.gz -C /tmp/caddy-test caddy
           CADDY_BIN=/tmp/caddy-test/caddy python -m unittest discover -s server/tests -p 'test_caddy_inference_routes.py' -v
-      - name: Verify the release and promotion rules (staging follows branches, live follows pinned commits)
+      - name: Verify the release and promotion rules (the server runs only pinned commits)
         run: python -m unittest discover -s server/tests -p 'test_release_manifest.py' -v
-      - name: The on-staging queue and its check
-        run: python -m unittest discover -s server/tests -p 'test_on_staging.py' -v
       - name: Deploy files carry what the services need
         run: python -m unittest discover -s server/tests -p 'test_*deploy.py' -v
+
+  restore:
+    name: Restore drill
+    runs-on: ubuntu-24.04   # the server's Ubuntu, with the same Postgres version
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/requirements.txt
+      - name: A backup can really be restored
+        run: bash server/tests/restore_drill.sh
+
+  kubernetes:
+    name: Kubernetes files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned kustomize and kubeconform
+        run: |
+          set -euo pipefail
+          KUSTOMIZE_VER=v5.8.1
+          KUSTOMIZE_SHA=029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d
+          curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VER}/kustomize_${KUSTOMIZE_VER}_linux_amd64.tar.gz" -o /tmp/kustomize.tar.gz
+          echo "${KUSTOMIZE_SHA}  /tmp/kustomize.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/kustomize.tar.gz -C /tmp kustomize
+
+          KUBECONFORM_VER=v0.7.0
+          KUBECONFORM_SHA=c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VER}/kubeconform-linux-amd64.tar.gz" -o /tmp/kubeconform.tar.gz
+          echo "${KUBECONFORM_SHA}  /tmp/kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+
+          echo "/tmp" >> "$GITHUB_PATH"
+      - name: Render and validate overlays/live
+        run: |
+          set -euo pipefail
+          kustomize build k8s/overlays/live > /tmp/live.yaml
+          mkdir -p /tmp/schemas  # it downloads a schema per kind, and GitHub sometimes refuses a few; what arrived is kept
+          for wait in 10 30 0; do
+            kubeconform -strict -summary -cache /tmp/schemas /tmp/live.yaml && exit 0
+            sleep "$wait"
+          done
+          exit 1
+      - name: Enforce pinned 40-char commit image tags
+        run: |
+          set -euo pipefail
+          bad=$(grep -E '^[[:space:]]*image:' /tmp/live.yaml | grep -vE ':[0-9a-f]{40}$' || true)
+          if [ -n "$bad" ]; then
+            echo "Images must use full 40-character commit tags:"
+            echo "$bad"
+            exit 1
+          fi
+          if grep -Eq '^[[:space:]]*image:.*:0{40}$' /tmp/live.yaml; then
+            echo "Placeholder zero-commit image tag found in rendered overlay"
+            exit 1
+          fi
+

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Pull-based continuous deployment for the hosted Base Sepolia network.
 #
-# Every few minutes (ekido-autodeploy.timer) this reads deploy.json in ekido-infra, which names the branch or tag
-# each Ekido repo deploys from, and pins every repo to its newest commit (ekido-release.sh). It deploys only when the
+# Every few minutes (ekido-autodeploy.timer) this reads deploy.live.json in ekido-infra, which names the exact
+# commit of each Ekido repo (ekido-release.sh; tools/promote.py moves it, by pull request). It deploys only when the
 # checks listed for each repo passed on that repo's commit, and never holds a GitHub credential: the repos are public,
 # so it reads commits, check runs and source archives anonymously. Nothing in GitHub can reach into this server.
 # The repos are placed in the same layout as the old single repo (apps/..., workers/..., infra/server), so the steps
@@ -43,7 +43,7 @@ fail() {
 SRC=$(mktemp -d); trap 'rm -rf "$SRC"' EXIT
 RELEASE="$SRC/.release.json"
 mkdir -p "$SRC"
-release_resolve "$RELEASE" || { echo "could not resolve the release from deploy.json"; exit 1; }
+release_resolve "$RELEASE" || { echo "could not resolve the release from deploy.live.json"; exit 1; }
 SHA=$(release_id "$RELEASE")   # the release id; ${SHA:0:7} in the messages below
 LAST=$(cat "$STATE/deployed" 2>/dev/null || true)
 [ "$SHA" = "$LAST" ] && { [ "$DRY" = 1 ] && echo "release $SHA is already deployed"; exit 0; }
@@ -76,7 +76,7 @@ same "$SRC/infra/server/sepolia_coordinator.py" "$APP/infra/server/sepolia_coord
 # messages/ holds the site text (next-intl); a page can't build without it.
 for p in src public next.config.ts messages; do same "$SRC/apps/web-combined/$p" "$WEB_LIVE/$p" || WEB=yes; done
 for f in package.json package-lock.json; do same "$SRC/apps/web-combined/$f" "$WEB_LIVE/$f" || { WEB=yes; DEPS=yes; }; done
-for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-monitor.sh; do
+for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-restore.sh ekido-monitor.sh; do
   [ -f "$SRC/infra/server/ops/$f" ] && ! cmp -s <(sed 's/\r$//' "$SRC/infra/server/ops/$f") "$OPS/$f" && OPS_CHANGED+=("$f")
 done
 # The web build script sets the addresses baked into the site, so a change to it means a rebuild.
@@ -133,7 +133,10 @@ if [ "$PY" = yes ]; then
   tar -czf "$K/code.tgz" -C "$APP" "${HAVE[@]}"
   for d in "${DIRS[@]}"; do
     mkdir -p "$APP/$d"
-    rsync -a --delete --exclude tests --exclude __pycache__ "$SRC/$d/" "$APP/$d/"
+    # Going back to older code must not remove the migrations the database already has: without their files Alembic
+    # can't find the database's revision and the service doesn't start.
+    CLEAN=(--delete); [[ "$d" == */alembic ]] && CLEAN=()
+    rsync -a "${CLEAN[@]}" --exclude tests --exclude __pycache__ "$SRC/$d/" "$APP/$d/"
   done
   install -m 0644 "$SRC/infra/server/sepolia_coordinator.py" "$APP/infra/server/sepolia_coordinator.py"
   if ! "$APP/venv/bin/python" -m compileall -q "${DIRS[@]/#/$APP/}" "$APP/infra/server/sepolia_coordinator.py" >/dev/null; then
@@ -185,7 +188,7 @@ fi
 # ── 5. Record it ────────────────────────────────────────────────────────────
 echo "$SHA" > "$STATE/deployed"
 rm -f "$STATE/failed"
-jq -n --arg sha "$SHA" --arg at "$(date -u +%FT%TZ)" --arg py "$PY" --arg web "$WEB" --arg env "$(release_environment 2>/dev/null || echo staging)" --slurpfile rel "$RELEASE" \
+jq -n --arg sha "$SHA" --arg at "$(date -u +%FT%TZ)" --arg py "$PY" --arg web "$WEB" --arg env "$(release_environment 2>/dev/null || echo unknown)" --slurpfile rel "$RELEASE" \
   '{sha: $sha, environment: $env, deployed_at: $at, python: ($py == "yes"), web: ($web == "yes"),
     repos: ($rel[0].repos | map({key: .repo, value: .sha}) | from_entries)}' > "$PUBLIC/version.json.tmp"
 chmod 644 "$PUBLIC/version.json.tmp"; mv "$PUBLIC/version.json.tmp" "$PUBLIC/version.json"

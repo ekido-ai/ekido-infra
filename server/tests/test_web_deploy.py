@@ -26,6 +26,7 @@ def write(root: Path, name: str, text: str = "x") -> None:
     (root / name).write_text(text, encoding="utf-8")
 
 
+@unittest.skipIf(os.name == "nt", "runs in CI; a Windows laptop's bash could be WSL")
 class WebDeploy(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

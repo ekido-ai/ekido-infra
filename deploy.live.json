@@ -1,15 +1,10 @@
 {
   "_about": "What live runs: exact commits, moved only by a reviewed promotion (tools/promote.py). Same checks and file map as deploy.json.",
-  "_promoted_from": {
-    "release": "bab58c4cccd7",
-    "environment": "staging",
-    "deployed_at": "2026-11-28T17:27:44Z"
-  },
   "repos": [
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "0093cdbfbd05f20469a0f007ae853298c2cae4b8",
+      "ref": "c0e58105e4ac328dd16c14ba070da5345726e24e",
       "checks": [
         "Scripts"
       ],
@@ -23,7 +18,7 @@
     {
       "name": "core",
       "repo": "ekido-ai/ekido-core",
-      "ref": "4f961d32d43addc7f38e19fcdf8cf29f33a9d010",
+      "ref": "61c7b84c39fe00fc3a18a851e3e87b830cf2b31c",
       "checks": [],
       "map": [
         [
@@ -35,7 +30,7 @@
     {
       "name": "coordinator",
       "repo": "ekido-ai/ekido-coordinator",
-      "ref": "1d9feca61c6374f42edc69e73460ed28658cf0ea",
+      "ref": "f73262391d12d8f0718b44a4ab4100299c85ebc8",
       "checks": [
         "Python (coordinator)",
         "Postgres"
@@ -54,7 +49,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "7087cb1fe5ea3a51fef797b091b44373f02920eb",
+      "ref": "13eceb070b3393d91e1231a02bbd756c9cabfc2e",
       "checks": [
         "Python (platform)",
         "Postgres"
@@ -69,7 +64,7 @@
     {
       "name": "workers",
       "repo": "ekido-ai/ekido-workers",
-      "ref": "e27d83a56b7ae1645614729b33f227ede6a4c24c",
+      "ref": "59eb227ac5de2674d2074ab880a1a8bcc62c10a1",
       "checks": [
         "Python (agent)",
         "Python (runtime)",
@@ -93,7 +88,7 @@
     {
       "name": "inference",
       "repo": "ekido-ai/ekido-inference",
-      "ref": "23c6bcf4b60c17e3dc85ff83d7cff6bc8cb980ca",
+      "ref": "db2454db49d007a94dbaf2d4da59d795d9060ee4",
       "checks": [
         "Inference (Rust)"
       ],
@@ -115,7 +110,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "841c12a2e29bad797d8c1cafacc02279364c268e",
+      "ref": "a51a7ce210ee886c397523bb1e3681726200d7da",
       "checks": [
         "Web app"
       ],

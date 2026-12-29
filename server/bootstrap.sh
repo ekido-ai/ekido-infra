@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Builds the Ekido Base Sepolia server on a fresh Ubuntu 24.04 instance from the release in ekido-infra's deploy.json
+# Builds the Ekido Base Sepolia server on a fresh Ubuntu 24.04 instance from the release in ekido-infra's deploy.live.json
 # (every Ekido repo pinned to a commit; see ops/ekido-release.sh). Run as root, for example through SSM (no SSH):
-#   bash bootstrap.sh              # deploy.json on ekido-infra main
-#   bash bootstrap.sh <infra-sha>  # deploy.json at one ekido-infra commit
+#   bash bootstrap.sh              # deploy.live.json on ekido-infra main
+#   bash bootstrap.sh <infra-sha>  # deploy.live.json at one ekido-infra commit
 #
 # Layout: the coordinator, two verifiers and the smoke provider run from /opt/ekido, the dashboard from /opt/ekido/web,
 # Caddy in front, and the auto-deploy, backup, monitor and retention timers from /opt/ekido-ops. The units are
 # infra/server/systemd/ekido-*.
 #
 # Not done here, on purpose:
-#   - secrets: /etc/ekido/coordinator.env, verifier-{1,2}.env and backup.env are placed by restore.sh;
+#   - secrets: /etc/ekido/coordinator.env, verifier-{1,2}.env and backup.env are placed by restore.sh (from an old
+#     backup) or aws/fresh-start.sh (a new account, with an empty database);
 #   - data: /var/lib/ekido-coordinator (jobs.db, artifacts) is restored separately;
 #   - the escrow ABI under /opt/ekido/contracts/out is copied from the build that deployed the contract;
 #   - starting services: done once the secrets and data are in place.
@@ -38,7 +39,7 @@ if ! command -v caddy >/dev/null; then
 fi
 command -v aws >/dev/null || snap install aws-cli --classic   # used by ekido-backup.sh for S3
 
-echo "== source: the release in $INFRA_REPO deploy.json ($INFRA_REF)"
+echo "== source: the release in $INFRA_REPO deploy.live.json ($INFRA_REF)"
 SRC=$(mktemp -d); RELEASE_LIB=$(mktemp); trap 'rm -rf "$SRC" "$RELEASE_LIB"' EXIT
 if [[ "$INFRA_REF" =~ ^[0-9a-f]{40}$ ]]; then INFRA_SHA=$INFRA_REF
 else INFRA_SHA=$(git ls-remote "https://github.com/$INFRA_REPO" "refs/$INFRA_REF" | cut -f1); fi
@@ -75,7 +76,7 @@ install -m 0755 /var/cache/ekido-inference-build/release/ekido-inference /opt/ek
 echo "== dashboard"
 SITE_HOST=ekido.xyz
 API_HOST=api.ekido.xyz
-[ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # A staging server sets its own names here.
+[ -f /etc/ekido/site.env ] && . /etc/ekido/site.env   # Host names, if they differ from the defaults.
 mkdir -p "$WEB"
 rsync -a --delete --exclude node_modules --exclude .next "$SRC/apps/web-combined/" "$WEB/"
 chown -R ekido:ekido "$WEB"
@@ -94,7 +95,7 @@ for u in "$SRC"/infra/server/systemd/ekido-*; do
   sed 's/\r$//' "$u" > "/etc/systemd/system/$(basename "$u")"; chmod 0644 "/etc/systemd/system/$(basename "$u")"
 done
 mkdir -p "$OPS"
-for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-monitor.sh; do
+for f in ekido-release.sh ekido-autodeploy.sh ekido-web-deploy.sh ekido-backup.sh ekido-restore.sh ekido-monitor.sh; do
   sed 's/\r$//' "$SRC/infra/server/ops/$f" > "$OPS/$f"; chmod 0755 "$OPS/$f"; bash -n "$OPS/$f"
 done
 
@@ -118,5 +119,5 @@ systemctl reload caddy || systemctl restart caddy
 systemctl daemon-reload
 systemctl enable ekido-coordinator ekido-platform ekido-inference ekido-verifier@1 ekido-verifier@2 ekido-web \
   ekido-smoke-provider ekido-autodeploy.timer ekido-backup.timer ekido-monitor.timer \
-  ekido-retention.timer >/dev/null 2>&1
+  ekido-retention.timer ekido-erasure.timer >/dev/null 2>&1
 echo "Bootstrap done for release ${SHA:0:7}. Next: secrets, data, escrow ABI, then start the services."

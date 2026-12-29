@@ -1,0 +1,39 @@
+# storageClassName is intentionally omitted here so the base stays cluster-neutral.
+# Set storageClassName in overlays/live once the cluster target is chosen.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ekido-coordinator-data
+  namespace: ekido
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+# Verifier state holds signed final-report and verdict records that prevent double-signing.
+# Keep one dedicated volume per verifier identity.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ekido-verifier-1-data
+  namespace: ekido
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ekido-verifier-2-data
+  namespace: ekido
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

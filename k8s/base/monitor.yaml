@@ -1,0 +1,86 @@
+# Checks service readiness and verifier polling every 5 minutes (equivalent to server/systemd/ekido-monitor.{service,timer}).
+# Reuses the pinned coordinator image (Python stdlib only; no secrets or PVCs needed).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ekido-monitor
+  namespace: ekido
+  labels:
+    app.kubernetes.io/name: ekido-monitor
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ekido-monitor
+        spec:
+          serviceAccountName: ekido-monitor
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          priorityClassName: ekido-low
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: monitor
+              image: ghcr.io/ekido-ai/ekido-coordinator:0000000000000000000000000000000000000000
+              command:
+                - python
+                - -c
+                - |
+                  import json, sys, urllib.request
+                  problems = []
+                  checks = [
+                      ("coordinator", "http://ekido-coordinator:8003/readyz"),
+                      ("platform", "http://ekido-platform:8010/readyz"),
+                      ("web", "http://ekido-web:3101/"),
+                  ]
+                  for name, url in checks:
+                      try:
+                          with urllib.request.urlopen(url, timeout=15) as resp:
+                              if resp.status != 200:
+                                  problems.append(f"{name} returned {resp.status}")
+                      except Exception as exc:
+                          problems.append(f"{name} unreachable: {type(exc).__name__}")
+                  try:
+                      with urllib.request.urlopen("http://ekido-coordinator:8003/verifiers/status?within_seconds=300", timeout=10) as resp:
+                          data = json.load(resp)
+                          quorum = data.get("quorum") or 0
+                          polled = data.get("polled_recently") or 0
+                          if quorum >= 1 and polled < quorum:
+                              problems.append(f"verifiers low: {polled}/{quorum} polled in last 5m")
+                  except Exception as exc:
+                      problems.append(f"verifier status check failed: {type(exc).__name__}")
+                  if problems:
+                      for p in problems:
+                          print(p, file=sys.stderr)
+                      sys.exit(1)
+                  print("all healthy")
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
