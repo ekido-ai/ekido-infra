@@ -40,7 +40,7 @@ One AWS EC2 instance (`ekido-server`, `m7i-flex.large` with 8 GB of memory, Mumb
 | `valkey-server` | Optional local cache for Platform (localhost only, password-protected, memory-capped) |
 | `ekido-monitor.timer` | Every 5 minutes: do the services answer, and did the last backup, retention and erasure runs work? It writes only to the journal |
 | `ekido-backup.timer` | Backup every day at 03:00 UTC |
-| `ekido-retention.timer` | Checkpoint retention every day at 03:30 UTC (dry run by default) |
+| `ekido-retention.timer` | Checkpoint retention every day at 03:30 UTC (the unit file is a dry run; live runs it with `--apply`) |
 | `ekido-erasure.timer` | Carries out customers' "delete my data" every 15 minutes |
 | `ekido-autodeploy.timer` | Installs the commits in `deploy.live.json` every 5 minutes, when their CI is green |
 
@@ -76,7 +76,11 @@ Ask a customer who reports a problem for the `X-Request-Id` of the failing call.
 
 ## Alerts
 
-The **Uptime** workflow (`.github/workflows/uptime.yml`) checks `/sepolia/readyz` (must say `"status": "ready"`) and `/`, `/chain`, `/provide` every 15 minutes. On failure, GitHub emails the repository admins. On the server, `ekido-monitor.timer` runs `/opt/ekido-ops/ekido-monitor.sh` every 5 minutes and logs problems to the journal (it checks `/readyz`, `ekido-coordinator`, enabled `ekido-verifier@*` units, `ekido-web`, `ekido-smoke-provider`, `caddy`, `/verifiers/status`, the public site/health URLs, and root disk usage).
+The **Uptime** workflow (`.github/workflows/uptime.yml`) checks `/sepolia/readyz` (must say `"status": "ready"`) and `/`, `/chain`, `/provide` every 15 minutes. On failure, GitHub emails the repository admins. GitHub starts scheduled runs late and skips some, so don't count on a check every 15 minutes.
+
+The **Alerts** workflow (`.github/workflows/alerts.yml`) opens one ticket in this repository when Uptime, End to end or Deploy fails on `main`, and closes it when that check passes again.
+
+On the server, `ekido-monitor.timer` runs `/opt/ekido-ops/ekido-monitor.sh` every 5 minutes and logs problems to the journal (it checks `/readyz`, `ekido-coordinator`, enabled `ekido-verifier@*` units, `ekido-web`, `ekido-smoke-provider`, `caddy`, `/verifiers/status`, the public site/health URLs, and root disk usage).
 
 ## Backups
 
@@ -106,7 +110,7 @@ Checkpoints are what let a job resume on another device, so they are never remov
 - A blob no checkpoint points at is kept for 24 hours, because uploads land before their manifest commits.
 - Anything else moves to `/var/lib/ekido-coordinator/artifacts-quarantine/<date>/`. With `--apply`, quarantine folders older than 30 days are purged. Manifests and database rows are never removed.
 
-It ships as a **dry run** and only logs what it would move (`journalctl -u ekido-retention -n 5`). To turn it on, add `--apply` with `systemctl edit ekido-retention.service`. To put a quarantined blob back, use `ArtifactStore.restore(<sha256>)`, or move the file back under `artifacts/<first two hex>/`.
+The unit file is a **dry run** that only logs what it would move (`journalctl -u ekido-retention -n 5`). **Live runs it with `--apply`** through a drop-in (checked on 29 December 2026). On a new server, turn it on the same way: add `--apply` with `systemctl edit ekido-retention.service`. To put a quarantined blob back, use `ArtifactStore.restore(<sha256>)`, or move the file back under `artifacts/<first two hex>/`.
 
 When a customer deletes their data, `ekido-erasure.timer` destroys each job's key and files, and only then tells the Platform it is done. A job that is still running is tried again on a later pass. On a server set up before this timer existed, copy both `ekido-erasure` unit files to `/etc/systemd/system/`, then `systemctl daemon-reload && systemctl enable --now ekido-erasure.timer`. Check it with `journalctl -u ekido-erasure -n 5`. Backups made earlier still hold a copy until they expire.
 
@@ -226,7 +230,7 @@ What this does not give you yet: deleting a job's key does not make **older data
 
 ## Customer datasets locked in the database
 
-**Off until someone turns it on.** The Platform's migration 0013 is applied by itself when a release that has it starts, and changes nothing while `DATA_KEY_WRAP` is empty. Turning it on for live needs Piyush's "haan".
+**On for live** (`DATA_KEY_WRAP=kms`, checked on 29 December 2026), and `server/aws/fresh-start.sh` writes that line on a new server. The Platform's migration 0013 changes nothing while `DATA_KEY_WRAP` is empty. To turn it on for an older server:
 
 1. Take a backup and check that it reached the bucket (see Backups). Older dumps still hold readable rows.
 2. `boto3` must be installed in `/opt/ekido/venv`, and the server's role needs `kms:Encrypt` and `kms:Decrypt` on the key (it has both for job keys).
@@ -257,7 +261,9 @@ A job's payout and its refund must never both be signed. That holds only while *
 
 **Each verifier keeps its state folder** (`--state-dir` or `VERIFIER_STATE_DIR`, see `verifier/README.md` in `ekido-workers`): it holds the record of what the verifier passed and signed, and the rules above survive a restart only because of it. The `ekido-verifier@.service` unit sets it (`VERIFIER_STATE_DIR=/var/lib/ekido-verifier-%i`, kept by `StateDirectory`); back it up with the signing key.
 
-Enforcing the majority in the contract needs a new deploy of `GPUChainEscrow` and is not done here. Open: whether a refund should wait until a job's retries are used up (a product decision).
+Enforcing the majority in the contract needs a new deploy of `GPUChainEscrow` and is not done here.
+
+**When a refund happens (decided on 28 December 2026, live since 29 December):** a model below the bar is retried on another device, up to 3 final checks, and refunded only after that. With no other device free, it is refunded at once.
 
 ## Stuck final check
 
@@ -311,7 +317,7 @@ When `/readyz` reports low coordinator gas, send a little Base Sepolia test ETH 
 
 ## What is still missing
 
-- A rehearsed restore of a live backup from S3 onto a fresh instance (CI rehearses it with test data).
+- A restore of a live backup onto a **fresh** instance. On 29 December 2026 a live backup from S3 was restored into a scratch database on the same server (61 tables); CI rehearses an empty server with test data only.
 - Managed Postgres with point-in-time recovery, job leases and a second coordinator, so one server is no longer a single point of failure.
 - Automatic gas top-up.
 
@@ -322,6 +328,8 @@ The model gateway is disabled until both the Platform authority and inference ro
 Deploy matching Platform and inference changes together before directing customer traffic to the Caddy routes. Run `systemctl daemon-reload`, validate `/etc/caddy/Caddyfile`, and reload Caddy as part of the rollout. Check `/readyz` on the private inference listener, key authorization, usage finalization and a real model request; an unconfigured service intentionally returns unavailable. Pending usage reservations need reconciliation after router failures.
 
 ## Assistant engines (llama.cpp)
+
+**Not installed on the present live server** (checked on 29 December 2026). It stays off for customers until it passes its prompt and attack tests.
 
 The assistant runs two local models, each in its own systemd unit, on loopback only:
 
