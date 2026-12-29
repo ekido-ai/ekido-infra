@@ -9,7 +9,7 @@ images:
   - name: ghcr.io/ekido-ai/ekido-coordinator
     newTag: 1a57d87682b1ff4368111bd359e0ffa1964c9c49
   - name: ghcr.io/ekido-ai/ekido-platform
-    newTag: 255f7d11b606b39c75de8251dd94a26981915bef
+    newTag: 9e3be9c818652e89dab879a491cc01335128bc78
   - name: ghcr.io/ekido-ai/ekido-inference
     newTag: 3971990d2fabc9b30d0afb7d948eee76649a4c8c
   - name: ghcr.io/ekido-ai/ekido-web
