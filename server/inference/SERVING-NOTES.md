@@ -1,6 +1,6 @@
 # Serving a finished model
 
-Not run on the live server yet: `llama-server` is not built there. The RUNBOOK section "Publishing a finished model" has the full steps.
+`llama-server` was built and set up on the live server on 29 December. No customer's model is published there yet. The RUNBOOK section "Publishing a finished model" has the full steps.
 
 1. `server/install-serving.sh`, once per server: builds llama-server, adds the `ekido-llm` user and the engine unit, and writes the settings of the Inference service and the Platform. Safe to run again: it only adds what is missing.
 2. `make_gguf.py`, per model: merges the accepted checkpoint with ekido-workers' own export code and converts it to GGUF. It runs where the checkpoint is.
