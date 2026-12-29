@@ -11,7 +11,9 @@ SCRIPT = (SERVER / "ops" / "ekido-monitor.sh").read_text(encoding="utf-8")
 
 class MonitorTests(unittest.TestCase):
     def test_both_apis_are_asked_whether_they_are_ready(self):
-        self.assertIn("for service in coordinator:8003 platform:8010; do", SCRIPT)
+        self.assertIn("services=(coordinator:8003 platform:8010)\n", SCRIPT)
+        self.assertIn("is-enabled --quiet ekido-devices 2>/dev/null && services+=(devices:8030)", SCRIPT)  # only where phones are served
+        self.assertIn('for service in "${services[@]}"; do', SCRIPT)
 
     def test_the_timers_whose_failure_nobody_would_see_are_watched(self):
         tasks = re.search(r"^for task in (.+); do$", SCRIPT, re.M).group(1).split()

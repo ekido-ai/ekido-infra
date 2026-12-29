@@ -27,6 +27,7 @@ grep -vE '^torch==|^--extra-index-url' "$HERE/requirements.txt" > /tmp/requireme
 
 step "a new server's database: postgres.sh"
 as_root env NO_RESTART=1 bash "$HERE/postgres.sh"
+as_root env ONLY=devices bash "$HERE/postgres.sh"   # the phone service's login, as install-devices.sh makes it
 
 LOCAL_WRAP_IDENTITY=$(/opt/ekido/venv/bin/python -c "import pyrage; print(pyrage.x25519.Identity.generate())"); export LOCAL_WRAP_IDENTITY
 data() {  # data <service> seed|check: as that service, with its own login
@@ -39,12 +40,16 @@ root_sql() { ( cd /; as_root runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -
 fingerprint() {
   ( cd /; as_root runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -tA -d "$1" ) <<'SQL'
 SELECT format('SELECT %L, count(*), md5(coalesce(string_agg(t::text, chr(10) ORDER BY t::text), %L)) FROM %I.%I t', schemaname || '.' || tablename, '', schemaname, tablename)
-FROM pg_tables WHERE schemaname IN ('coordinator', 'platform') ORDER BY schemaname, tablename \gexec
+FROM pg_tables WHERE schemaname IN ('coordinator', 'platform', 'devices') ORDER BY schemaname, tablename \gexec
 SQL
 }
 data coordinator seed
 data platform seed
+# The phone service keeps its tables itself, so a stand-in table is enough: made with its own login, in its own schema.
+devices_sql() { local url; url=$(as_root cat /etc/ekido/database-devices.env); psql "${url#DATABASE_URL=}" -X -v ON_ERROR_STOP=1 -tA -c "$1"; }
+devices_sql "CREATE TABLE pieces (id int PRIMARY KEY, answer text); INSERT INTO pieces SELECT n, 'जवाब ' || n FROM generate_series(1, 50) n"
 fingerprint ekido > /tmp/before.txt
+grep '^devices.pieces|50|' /tmp/before.txt
 grep -vE '\|0\|' /tmp/before.txt
 
 step "stand-ins for the two services, so that stopping and starting is real"
@@ -83,7 +88,7 @@ done
 fingerprint ekido | diff /tmp/before.txt - && echo "live database untouched"
 
 step "disaster 1: rows and a table are gone, the server still stands"
-root_sql ekido "TRUNCATE coordinator.jobs CASCADE; DROP TABLE platform.datasets CASCADE"
+root_sql ekido "TRUNCATE coordinator.jobs CASCADE; DROP TABLE platform.datasets CASCADE; DROP TABLE devices.pieces"
 START=$(date +%s)
 as_root bash "$HERE/ops/ekido-restore.sh" "$DUMP" --swap
 echo "restored in $(( $(date +%s) - START )) s"
@@ -94,9 +99,12 @@ data coordinator check; data platform check
 step "disaster 2: a new, empty server. Only the backup file is left"
 as_root systemctl stop ekido-coordinator ekido-platform
 for db in $(root_sql postgres "SELECT datname FROM pg_database WHERE datname LIKE 'ekido%'"); do root_sql postgres "DROP DATABASE $db" > /dev/null; done
-root_sql postgres "DROP ROLE ekido_coordinator" > /dev/null; root_sql postgres "DROP ROLE ekido_platform" > /dev/null
-as_root rm /etc/ekido/database.env /etc/ekido/database-platform.env   # their passwords are lost with the server
+root_sql postgres "DROP ROLE ekido_coordinator" > /dev/null; root_sql postgres "DROP ROLE ekido_platform" > /dev/null; root_sql postgres "DROP ROLE ekido_devices" > /dev/null
+as_root rm /etc/ekido/database.env /etc/ekido/database-platform.env /etc/ekido/database-devices.env   # their passwords are lost with the server
 as_root env NO_RESTART=1 bash "$HERE/postgres.sh" > /tmp/postgres.log 2>&1 || { cat /tmp/postgres.log; exit 1; }
+if as_root bash "$HERE/ops/ekido-restore.sh" "$DUMP" --swap > /tmp/no-login.txt; then echo "restored without the phone service's login"; exit 1; fi
+grep "ONLY=devices" /tmp/no-login.txt
+as_root env ONLY=devices bash "$HERE/postgres.sh"
 as_root bash "$HERE/ops/ekido-restore.sh" "$DUMP" --swap
 fingerprint ekido | diff /tmp/before.txt - && echo "every row is back, byte for byte"
 data coordinator check; data platform check
@@ -104,6 +112,9 @@ data coordinator check; data platform check
 step "each service still sees only its own tables"
 URL=$(as_root cat /etc/ekido/database-platform.env); URL=${URL#DATABASE_URL=postgresql+psycopg}
 if psql "postgresql$URL" -c "SELECT count(*) FROM coordinator.jobs" 2> /tmp/refused.txt; then echo "the platform can read the coordinator's jobs"; exit 1; fi
+grep "permission denied" /tmp/refused.txt
+[ "$(devices_sql "SELECT count(*) FROM pieces")" = 50 ]
+if devices_sql "SELECT count(*) FROM platform.users" 2> /tmp/refused.txt; then echo "the phone service can read the platform's users"; exit 1; fi
 grep "permission denied" /tmp/refused.txt
 
 echo; echo "RESTORE DRILL PASSED"
