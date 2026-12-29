@@ -391,7 +391,7 @@ The auto-deploy updates the scripts, not the unit files. The commands above and 
 
 Once per server, before the first publish:
 ```bash
-sudo bash server/install-serving.sh                          # builds llama-server, adds the user, the unit and both settings files
+sudo bash server/install-serving.sh                          # builds llama-server, adds the converter's package, the user, the unit and both settings files
 sudo systemctl restart ekido-platform ekido-inference
 ```
 It only adds what is missing, so it is safe to run again. Until a model is published, `/readyz` of the Inference service answers 503: that is expected.

@@ -35,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = Path("/var/lib/ekido-models")
 CODE = Path("/opt/ekido")
 LLAMA = Path("/opt/llama.cpp")
+CONVERT_PACKAGES = LLAMA / "convert-packages"  # install-serving.sh puts them there, apart from the checkers' environment
 MAX_ZIP = 1 << 30
 CONVERT_SECONDS = 45 * 60
 MIN_FREE_DISK = 6 << 30
@@ -80,7 +81,7 @@ def convert(bundle: Path, out: Path, *, user: str = publish_model.ENGINE_USER) -
          "--llama-cpp", str(LLAMA / f"src-{tag}")],
         check=True, timeout=CONVERT_SECONDS, user=user, group=user, extra_groups=[], cwd=bundle.parent,
         env={"PATH": "/usr/bin:/bin", "HOME": str(bundle.parent), "TMPDIR": str(bundle.parent), "HF_HOME": str(ROOT / "huggingface"),
-             "PYTHONPATH": f"{CODE}/workers/runtime:{CODE}/packages/ekido_core", "OMP_NUM_THREADS": "1"})
+             "PYTHONPATH": f"{CODE}/workers/runtime:{CODE}/packages/ekido_core:{CONVERT_PACKAGES}", "OMP_NUM_THREADS": "1"})
 
 
 class Host:
@@ -175,8 +176,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    if not (LLAMA / "bin" / "llama-server").exists():
-        log.info("nothing to host: the model engine isn't installed (server/install-serving.sh)")
+    if not (LLAMA / "bin" / "llama-server").exists() or not CONVERT_PACKAGES.is_dir():
+        log.info("nothing to host: the model engine or its converter isn't installed (server/install-serving.sh)")
         return 0
     host = Host(Coordinator(os.environ.get("COORDINATOR_URL", "http://127.0.0.1:8003"), os.environ.get("API_TOKEN", "")))
     if not args.dry_run:
