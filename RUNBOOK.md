@@ -367,11 +367,12 @@ sudo python3 server/inference/publish_model.py unpublish --model-id <id>    # hi
 sudo python3 server/inference/publish_model.py list
 ```
 
-Once per server, before the first publish (not done yet):
-1. Install the unit: copy `server/systemd/ekido-engine@.service` to `/etc/systemd/system/`, then `systemctl daemon-reload`.
-2. `llama-server` must be built (`bash server/assistant/assistant-engine.sh build`) and the user `ekido-llm` must exist.
-3. Platform: `INFERENCE_MODELS_ROOT=/var/lib/ekido-inference-models` and an `INFERENCE_INTERNAL_TOKEN` of 32 or more characters.
-4. Inference: `/etc/ekido/inference.env` with `EKIDO_INFERENCE_AUTHORITY_URL=http://127.0.0.1:8010` and the same token as `EKIDO_INFERENCE_INTERNAL_TOKEN`.
+Once per server, before the first publish:
+```bash
+sudo bash server/install-serving.sh                          # builds llama-server, adds the user, the unit and both settings files
+sudo systemctl restart ekido-platform ekido-inference
+```
+It only adds what is missing, so it is safe to run again. Until a model is published, `/readyz` of the Inference service answers 503: that is expected.
 
 **What the customer sees.** `GET /v1/jobs/<job>` says `serving`: `pending` for up to 60 minutes after the job settles, `ready` when the manifest is there and the engine answers its health check, otherwise `unavailable`. Publishing is still done by hand, so a passed model shows `unavailable` after an hour if nobody publishes it. The job page then offers a test or a live key, whichever the model's `--mode` accepts.
 

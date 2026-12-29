@@ -10,9 +10,8 @@
 #      and the models root created
 # Idempotent: every step skips work already done. Run as root on the target server
 # from an ekido-infra checkout. The token is generated once, stored root-only, and
-# never printed; the Platform side must be given the same value as
-# INFERENCE_INTERNAL_TOKEN plus INFERENCE_MODELS_ROOT=/var/lib/ekido-inference-models
-# (step 4 prints a reminder, it does not edit the Platform's env).
+# never printed. Step 5 gives the Platform the same token and the models folder. Restart
+# ekido-platform and ekido-inference afterwards: the script restarts nothing by itself.
 set -euo pipefail
 
 [ "$(id -u)" = "0" ] || { echo "run as root" >&2; exit 1; }
@@ -27,12 +26,13 @@ done
 MODELS_ROOT="/var/lib/ekido-inference-models"
 ENV_FILE="/etc/ekido/inference.env"
 ENGINES_DIR="/etc/ekido/engines"
+PLATFORM_ENV="/etc/ekido/inference-platform.env"
 
 echo "== 1. llama-server =="
 if [ -x /opt/llama.cpp/bin/llama-server ]; then
   echo "already built: /opt/llama.cpp/bin/llama-server"
 else
-  "$INFRA_ROOT/server/assistant/assistant-engine.sh" build
+  bash "$INFRA_ROOT/server/assistant/assistant-engine.sh" build
 fi
 
 echo "== 2. ekido-llm user =="
@@ -63,9 +63,20 @@ else
   echo "token generated in $ENV_FILE (not printed)"
 fi
 
+echo "== 5. the Platform's side =="
+touch "$PLATFORM_ENV"; chmod 0600 "$PLATFORM_ENV"
+[ -z "$(tail -c 1 "$PLATFORM_ENV")" ] || echo >> "$PLATFORM_ENV"
+grep -q '^INFERENCE_MODELS_ROOT=' "$PLATFORM_ENV" || echo "INFERENCE_MODELS_ROOT=$MODELS_ROOT" >> "$PLATFORM_ENV"
+token=$(sed -n 's/^EKIDO_INFERENCE_INTERNAL_TOKEN=//p' "$ENV_FILE" | tail -1)
+if ! grep -q '^INFERENCE_INTERNAL_TOKEN=' "$PLATFORM_ENV"; then
+  printf 'INFERENCE_INTERNAL_TOKEN=%s\n' "$token" >> "$PLATFORM_ENV"
+  echo "$PLATFORM_ENV has the token (not printed)"
+elif [ "$(sed -n 's/^INFERENCE_INTERNAL_TOKEN=//p' "$PLATFORM_ENV" | tail -1)" != "$token" ]; then
+  echo "the tokens in $ENV_FILE and $PLATFORM_ENV differ; the services would refuse each other" >&2; exit 1
+fi
+
 cat <<'EOF'
-Done. One step is left, in the Platform's settings (/etc/ekido/inference-platform.env):
-  INFERENCE_MODELS_ROOT=/var/lib/ekido-inference-models
-  INFERENCE_INTERNAL_TOKEN=<the token in /etc/ekido/inference.env>
+Done. Restart the services so they read the new settings:
+  systemctl restart ekido-platform ekido-inference
 Then publish a model with server/inference/publish_model.py.
 EOF
