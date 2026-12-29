@@ -29,7 +29,7 @@ class Stub(BaseHTTPRequestHandler):
 class CaddyRoutes(unittest.TestCase):
     def test_inference_paths_are_routed_without_capturing_other_models(self):
         services = {}
-        for name in ('platform', 'inference', 'coordinator'):
+        for name in ('platform', 'inference', 'coordinator', 'devices'):
             server = ThreadingHTTPServer(('127.0.0.1', 0), Stub)
             server.service = name
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -41,9 +41,13 @@ class CaddyRoutes(unittest.TestCase):
             port = sock.getsockname()[1]
         text = (Path(__file__).resolve().parents[1] / 'Caddyfile').read_text(encoding='utf-8')
         text = text.replace('{$API_HOST:api.ekido.xyz}, {$SITE_HOST:ekido.xyz}', f'http://127.0.0.1:{port}')
-        for original, name in ((8010, 'platform'), (8020, 'inference'), (8003, 'coordinator')):
+        for original, name in ((8010, 'platform'), (8020, 'inference'), (8003, 'coordinator'), (8030, 'devices')):
             text = text.replace(f'127.0.0.1:{original}', f'127.0.0.1:{services[name]}')
         with tempfile.TemporaryDirectory() as temp:
+            models = Path(temp) / 'models'
+            models.mkdir()
+            (models / 'abc.gguf').write_bytes(b'GGUF model')
+            text = text.replace('/var/lib/ekido-phone-models', models.as_posix())
             config = Path(temp) / 'Caddyfile'
             config.write_text('{\n admin off\n}\n' + text, encoding='utf-8')
             env = {**os.environ, 'XDG_DATA_HOME': temp, 'XDG_CONFIG_HOME': temp}
@@ -67,10 +71,22 @@ class CaddyRoutes(unittest.TestCase):
                          ('/sepolia/v1/chat/completions', 'inference', '/v1/chat/completions'),
                          ('/sepolia/v1/models/mdl_123/savings-report', 'platform', '/v1/models/mdl_123/savings-report'),
                          ('/sepolia/v1/me', 'platform', '/v1/me'),
+                         ('/devices/v1/work/lease', 'devices', '/v1/work/lease'),
                          ('/sepolia/jobs', 'coordinator', '/jobs')]
                 for path, service, expected in cases:
                     with self.subTest(path=path), urllib.request.urlopen(origin + path, timeout=3) as response:
                         self.assertEqual(json.load(response), {'service': service, 'path': expected})
+                with urllib.request.urlopen(origin + '/devices/models/abc.gguf', timeout=3) as response:
+                    self.assertEqual(response.read(), b'GGUF model')
+                # The phone service's own side and its health page are never reachable from outside, however the path is written.
+                for path in ('/devices/internal/runs', '/devices/v1/../internal/runs', '/devices/v1/%2e%2e/internal/runs', '/devices/readyz', '/devices/models/../../ekido-devices/samples.txt'):
+                    with self.subTest(path=path):
+                        try:
+                            with urllib.request.urlopen(origin + path, timeout=3) as response:
+                                body = response.read()
+                        except urllib.error.URLError:
+                            continue  # refused, or sent on to the website, which isn't running here
+                        self.assertNotIn(b'"devices"', body)
             finally:
                 process.terminate()
                 try:

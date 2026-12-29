@@ -5,6 +5,7 @@
 # One database, `ekido`, with one schema per service, each owned by that service's own login:
 #   coordinator  ->  user ekido_coordinator  ->  /etc/ekido/database.env           (read by the coordinator units)
 #   platform     ->  user ekido_platform     ->  /etc/ekido/database-platform.env  (read by the platform unit)
+#   devices      ->  user ekido_devices      ->  /etc/ekido/database-devices.env   (only with ONLY=devices; install-devices.sh does it)
 # A service's user owns only its schema and has no rights on the others, so one service can't read another's
 # tables: Postgres refuses (permission denied). Each login's search_path is its own schema.
 #
@@ -21,16 +22,16 @@ echo "== postgres"
 command -v psql >/dev/null || apt-get install -y -q postgresql postgresql-contrib
 systemctl enable --now postgresql
 CONF=$(sudo -u postgres psql -tAc "SHOW config_file")
-grep -q "^listen_addresses = 'localhost'" "$CONF" || echo "listen_addresses = 'localhost'" >> "$CONF"
-systemctl restart postgresql
+# Restarted only when this line is new: on a running server a restart would cut every service off for a moment.
+grep -q "^listen_addresses = 'localhost'" "$CONF" || { echo "listen_addresses = 'localhost'" >> "$CONF"; systemctl restart postgresql; }
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'ekido'" | grep -q 1 || sudo -u postgres createdb ekido
 # Nobody gets to create tables in the shared public schema.
 sudo -u postgres psql -d ekido -v ON_ERROR_STOP=1 -q -c "REVOKE CREATE ON SCHEMA public FROM PUBLIC"
 
 install -d -m 0755 /etc/ekido
-# service_db <schema> <env file>: a login and a schema for one service, and its connection string.
+# service_db <schema> <env file> [scheme]: a login and a schema for one service, and its connection string.
 service_db() {
-  local schema=$1 file=$2 role="ekido_$1"
+  local schema=$1 file=$2 role="ekido_$1" scheme="${3:-postgresql+psycopg}"
   if [ -s "$file" ] && ! grep -q "://$role:" "$file"; then
     mv "$file" "$file.before-schemas-$STAMP"   # Old single-user layout: keep it, don't reuse it.
   fi
@@ -47,13 +48,15 @@ CREATE SCHEMA IF NOT EXISTS $schema AUTHORIZATION $role;
 ALTER ROLE $role IN DATABASE ekido SET search_path = $schema;
 REVOKE ALL ON SCHEMA $schema FROM PUBLIC;
 SQL
-    printf 'DATABASE_URL=postgresql+psycopg://%s:%s@127.0.0.1:5432/ekido?options=-csearch_path%%3D%s\n' "$role" "$password" "$schema" > "$file"
+    printf 'DATABASE_URL=%s://%s:%s@127.0.0.1:5432/ekido?options=-csearch_path%%3D%s\n' "$scheme" "$role" "$password" "$schema" > "$file"
     unset password
     umask 022
   fi
   chmod 600 "$file"
   echo "$schema: user $role"
 }
+if [ "${ONLY:-}" = devices ]; then service_db devices /etc/ekido/database-devices.env postgresql; exit 0; fi
+[ -z "${ONLY:-}" ] || { echo "ONLY can be: devices"; exit 2; }
 service_db coordinator /etc/ekido/database.env
 service_db platform /etc/ekido/database-platform.env
 

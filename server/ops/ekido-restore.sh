@@ -19,13 +19,14 @@ cd /
 STAMP=$(date -u +%Y%m%d_%H%M%S)
 NEW="ekido_restore_$STAMP"
 SERVICES=(ekido-coordinator ekido-platform)
+SCHEMAS=(coordinator platform)
 pg() { runuser -u postgres -- "$@"; }
 sql() { pg psql -X -v ON_ERROR_STOP=1 -tA -d "$1" -c "$2"; }
 # One line per table: schema.table rows. \gexec runs each query that the first one writes.
 counts() {
   pg psql -X -v ON_ERROR_STOP=1 -tA -d "$1" <<'SQL'
 SELECT format('SELECT %L || count(*) FROM %I.%I', schemaname || '.' || tablename || ' ', schemaname, tablename)
-FROM pg_tables WHERE schemaname IN ('coordinator', 'platform') ORDER BY schemaname, tablename \gexec
+FROM pg_tables WHERE schemaname IN ('coordinator', 'platform', 'devices') ORDER BY schemaname, tablename \gexec
 SQL
 }
 
@@ -35,8 +36,11 @@ else
   echo "WARNING: no $DUMP.sha256, so a cut-off or damaged file may go unnoticed. Compare the row counts below with care."
 fi
 pg_restore --file=/dev/null "$DUMP" || { echo "this file is not a readable Postgres dump"; exit 1; }
-for role in ekido_coordinator ekido_platform; do
-  [ "$(sql postgres "SELECT 1 FROM pg_roles WHERE rolname = '$role'")" = 1 ] || { echo "the login $role is missing: run postgres.sh first"; exit 1; }
+# The phone service is only on servers where install-devices.sh ran, so it counts when it is in the backup or on this server.
+if [ -s /etc/ekido/database-devices.env ] || pg_restore --list "$DUMP" | grep ' SCHEMA - devices ' > /dev/null; then SCHEMAS+=(devices); fi
+if systemctl is-active --quiet ekido-devices; then SERVICES+=(ekido-devices); fi
+for role in "${SCHEMAS[@]/#/ekido_}"; do
+  [ "$(sql postgres "SELECT 1 FROM pg_roles WHERE rolname = '$role'")" = 1 ] || { echo "the login $role is missing: run postgres.sh first$([ "$role" != ekido_devices ] || echo " with ONLY=devices")"; exit 1; }
 done
 
 if [ "$MODE" = --swap ]; then
@@ -53,7 +57,8 @@ pg createdb --template=template0 "$NEW"
 pg pg_restore --exit-on-error --single-transaction -d "$NEW" < "$DUMP"
 # Kept outside a dump of one database, so set again as postgres.sh does.
 sql "$NEW" "REVOKE CREATE ON SCHEMA public FROM PUBLIC" > /dev/null
-for service in coordinator platform; do sql "$NEW" "ALTER ROLE ekido_$service IN DATABASE $NEW SET search_path = $service" > /dev/null; done
+[[ " ${SCHEMAS[*]} " != *" devices "* ]] || sql "$NEW" "CREATE SCHEMA IF NOT EXISTS devices AUTHORIZATION ekido_devices" > /dev/null   # a backup from before the phone service
+for service in "${SCHEMAS[@]}"; do sql "$NEW" "ALTER ROLE ekido_$service IN DATABASE $NEW SET search_path = $service" > /dev/null; done
 sql "$NEW" "ANALYZE" > /dev/null
 
 RESTORED=$(counts "$NEW")
