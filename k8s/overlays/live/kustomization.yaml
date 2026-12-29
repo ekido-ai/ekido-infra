@@ -3,7 +3,7 @@ kind: Kustomization
 resources:
   - ../../base
 
-# Pinned full 40-character commit tags matching deploy.live.json.
+# Pinned full 40-character commit tags matching deploy.live.json. tools/promote.py writes both; a test compares them.
 # Promote one service by changing its newTag line in a reviewed PR.
 images:
   - name: ghcr.io/ekido-ai/ekido-coordinator

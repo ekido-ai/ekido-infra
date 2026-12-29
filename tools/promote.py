@@ -89,6 +89,23 @@ def summary(old: dict | None, new: dict) -> list[str]:
     return lines
 
 
+OVERLAY = ROOT / "k8s" / "overlays" / "live" / "kustomization.yaml"
+IMAGE_OF = {"ekido-coordinator": "ekido-coordinator", "ekido-platform": "ekido-platform", "ekido-inference": "ekido-inference",
+            "ekido-web": "ekido-web", "ekido-workers": "ekido-verifier"}
+
+
+def pin_images(text: str, live: dict) -> str:
+    """The Kubernetes overlay with every image at the commit live runs. An image missing from the overlay is an error."""
+    for entry in live["repos"]:
+        image = IMAGE_OF.get(entry["repo"].split("/")[1])
+        if image is None:
+            continue
+        text, found = re.subn(rf"(name: ghcr\.io/ekido-ai/{image}\n\s+newTag: )[0-9a-f]{{40}}", rf"\g<1>{entry['ref']}", text)
+        if found != 1:
+            raise ValueError(f"{OVERLAY.name} has {found} tags for {image}, expected 1")
+    return text
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true")
@@ -106,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
         print("Nothing to promote.")
         return 0
     path.write_text(json.dumps(new, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    print(f"\nWrote {path.name}. Open a pull request with it; Piyush's approval is the 'haan'.")
+    OVERLAY.write_text(pin_images(OVERLAY.read_text(encoding="utf-8"), new), encoding="utf-8", newline="\n")
+    print(f"\nWrote {path.name} and the image tags of k8s/overlays/live. Open a pull request with both; Piyush's approval is the 'haan'.")
     return 0
 
 
