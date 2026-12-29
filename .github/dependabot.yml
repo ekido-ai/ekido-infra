@@ -19,8 +19,6 @@ updates:
     ignore: # other packages we need don't accept these yet, so the whole group would fail to install
       - dependency-name: pycryptodome # eth-keyfile needs <4
         versions: [">=4"]
-      - dependency-name: python-dateutil # botocore needs <3
-        versions: [">=3"]
       - dependency-name: parsimonious # eth-abi needs <0.11
         versions: [">=0.11"]
       - dependency-name: mpmath # sympy needs <1.4
