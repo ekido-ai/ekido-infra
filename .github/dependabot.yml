@@ -7,3 +7,12 @@ updates:
     cooldown: # wait a week before offering a new version; security fixes are not delayed
       default-days: 7
     open-pull-requests-limit: 5
+  - package-ecosystem: pip
+    directory: /server
+    schedule:
+      interval: weekly
+    cooldown: # wait a week before offering a new version; security fixes are not delayed
+      default-days: 7
+    groups: # the packages depend on each other's versions, so they move together
+      server:
+        patterns: ["*"]

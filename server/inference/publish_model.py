@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import ipaddress
 import json
 import os
@@ -26,11 +27,13 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
 MODELS = Path("/var/lib/ekido-models/customers")
 ENGINES = Path("/etc/ekido/engines")
 REGISTRY = Path("/var/lib/ekido-inference-models")  # Platform's INFERENCE_MODELS_ROOT
+ENGINE_USER, PLATFORM_USER = "ekido-llm", "ekido-platform"  # who reads the model file, and who reads the manifest
 PORTS = range(8100, 8150)
 MODEL_ID = re.compile(r"[A-Za-z0-9_-]{1,120}")
 JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,36}")
@@ -91,10 +94,19 @@ def check_request(model_id: str, job_id: str, gguf: Path, expected_sha256: str) 
         raise ValueError("the file's SHA-256 differs from the expected one; refusing to serve it")
 
 
-def write_atomic(path: Path, data: str, mode: int = 0o640) -> None:
+def give_to(path: Path, user: str) -> None:
+    shutil.chown(path, user=user)
+
+
+def write_private(path: Path, source: BinaryIO, user: str | None, *, give=give_to) -> None:
+    """Write `path` in one step, readable only by `user` (or only by root), never by everyone on the server:
+    a customer's model is theirs."""
     temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_text(data, encoding="utf-8")
-    os.chmod(temporary, mode)
+    temporary.unlink(missing_ok=True)
+    with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as handle:
+        shutil.copyfileobj(source, handle)
+    if user:
+        give(temporary, user)
     os.replace(temporary, path)
 
 
@@ -115,7 +127,7 @@ def systemctl(*args: str) -> None:
 
 
 def publish(model_id: str, job_id: str, gguf: Path, expected_sha256: str, mode: str, *, models: Path = MODELS, engines: Path = ENGINES,
-            registry: Path = REGISTRY, run=systemctl, wait=healthy) -> int:
+            registry: Path = REGISTRY, run=systemctl, wait=healthy, give=give_to) -> int:
     check_request(model_id, job_id, gguf, expected_sha256)
     for folder in (models, engines, registry):
         folder.mkdir(parents=True, exist_ok=True)
@@ -124,16 +136,16 @@ def publish(model_id: str, job_id: str, gguf: Path, expected_sha256: str, mode: 
     check_manifest(item)
     target = models / f"{model_id}.gguf"
     if not target.exists() or sha256_of(target) != expected_sha256:
-        shutil.copyfile(gguf, target.with_suffix(".tmp"))
-        os.chmod(target.with_suffix(".tmp"), 0o644)
-        os.replace(target.with_suffix(".tmp"), target)
-    write_atomic(engines / f"{model_id}.env", f"ENGINE_MODEL={target.as_posix()}\nENGINE_PORT={port}\n", 0o644)
+        with gguf.open("rb") as source:
+            write_private(target, source, ENGINE_USER, give=give)
+    settings = f"ENGINE_MODEL={target.as_posix()}\nENGINE_PORT={port}\n"
+    write_private(engines / f"{model_id}.env", io.BytesIO(settings.encode()), None)  # systemd reads it as root
     run("enable", f"ekido-engine@{model_id}")
     run("restart", f"ekido-engine@{model_id}")
     if not wait(port):
         run("disable", "--now", f"ekido-engine@{model_id}")
         raise RuntimeError("the engine did not become healthy; the model was not listed")
-    write_atomic(registry / f"{model_id}.json", json.dumps(item) + "\n", 0o644)
+    write_private(registry / f"{model_id}.json", io.BytesIO((json.dumps(item) + "\n").encode()), PLATFORM_USER, give=give)
     return port
 
 
