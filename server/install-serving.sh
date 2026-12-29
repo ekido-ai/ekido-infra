@@ -50,21 +50,21 @@ echo "unit installed"
 
 echo "== 4. inference env + models root =="
 install -d -m 0755 /etc/ekido "$ENGINES_DIR"
-install -d -m 0755 -o ekido-llm -g ekido-llm "$MODELS_ROOT"
-if [ -f "$ENV_FILE" ] && grep -q '^EKIDO_INFERENCE_INTERNAL_TOKEN=' "$ENV_FILE"; then
-  echo "$ENV_FILE already has a token; leaving it untouched"
+install -d -m 0755 "$MODELS_ROOT"  # root writes it; publish_model.py lets only the Platform read each file
+# Add only what is missing: this file may already hold other settings.
+umask 077
+touch "$ENV_FILE"; chmod 0600 "$ENV_FILE"
+[ -z "$(tail -c 1 "$ENV_FILE")" ] || echo >> "$ENV_FILE"  # its last line may have no line end
+grep -q '^EKIDO_INFERENCE_AUTHORITY_URL=' "$ENV_FILE" || echo "EKIDO_INFERENCE_AUTHORITY_URL=http://127.0.0.1:8010" >> "$ENV_FILE"
+if grep -q '^EKIDO_INFERENCE_INTERNAL_TOKEN=' "$ENV_FILE"; then
+  echo "$ENV_FILE already has a token; keeping it"
 else
-  TOKEN="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-  {
-    echo "EKIDO_INFERENCE_AUTHORITY_URL=http://127.0.0.1:8010"
-    echo "EKIDO_INFERENCE_INTERNAL_TOKEN=$TOKEN"
-  } > "$ENV_FILE"
-  chmod 0600 "$ENV_FILE"
-  echo "wrote $ENV_FILE (token generated, not printed)"
+  echo "EKIDO_INFERENCE_INTERNAL_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" >> "$ENV_FILE"
+  echo "token generated in $ENV_FILE (not printed)"
 fi
 
 cat <<'EOF'
-Done. Remaining manual step (Platform host, once):
+Done. One step is left, in the Platform's settings (/etc/ekido/inference-platform.env):
   INFERENCE_MODELS_ROOT=/var/lib/ekido-inference-models
   INFERENCE_INTERNAL_TOKEN=<the token in /etc/ekido/inference.env>
 Then publish a model with server/inference/publish_model.py.
