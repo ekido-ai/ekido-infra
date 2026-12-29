@@ -36,6 +36,10 @@ jobs:
         run: python -m unittest discover -s server/tests -p 'test_release_manifest.py' -v
       - name: Deploy files carry what the services need
         run: python -m unittest discover -s server/tests -p 'test_*deploy.py' -v
+      - name: Model publishing and serving tools
+        run: |
+          python -m unittest discover -s server/tests -p 'test_*publish*.py' -v
+          python -m unittest discover -s server/tests -p 'test_serving_tools.py' -v
 
   restore:
     name: Restore drill
