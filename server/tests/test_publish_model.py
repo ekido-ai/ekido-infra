@@ -1,6 +1,8 @@
 import hashlib
 import importlib.util
 import json
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,10 +22,11 @@ class Publish(unittest.TestCase):
         self.gguf.write_bytes(b"GGUF" + b"\0" * 64)
         self.digest = hashlib.sha256(self.gguf.read_bytes()).hexdigest()
         self.commands = []
+        self.given = []
 
     def publish(self, model_id="shop-tickets", digest=None, up=True, mode="test"):
         return tool.publish(model_id, "job-1", self.gguf, digest or self.digest, mode, run=lambda *a: self.commands.append(a),
-                            wait=lambda port: up, **self.dirs)
+                            wait=lambda port: up, give=lambda path, user: self.given.append((path.name, user)), **self.dirs)
 
     def test_a_published_model_has_a_manifest_the_platform_accepts(self):
         port = self.publish()
@@ -31,6 +34,13 @@ class Publish(unittest.TestCase):
         tool.check_manifest(item)
         self.assertEqual(item, {"job_id": "job-1", "engine_url": f"http://127.0.0.1:{port}", "engine_model": "shop-tickets", "mode": "test"})
         self.assertIn(("restart", "ekido-engine@shop-tickets"), self.commands)
+
+    def test_only_the_service_that_needs_a_file_can_read_it(self):
+        self.publish()
+        self.assertEqual(self.given, [(".shop-tickets.gguf.tmp", "ekido-llm"), (".shop-tickets.json.tmp", "ekido-platform")])
+        if os.name == "posix":
+            files = [self.dirs["models"] / "shop-tickets.gguf", self.dirs["engines"] / "shop-tickets.env", self.dirs["registry"] / "shop-tickets.json"]
+            self.assertEqual([stat.S_IMODE(f.stat().st_mode) for f in files], [0o600] * 3)
 
     def test_a_wrong_hash_is_refused_before_anything_is_started(self):
         with self.assertRaises(ValueError):

@@ -1,30 +1,51 @@
+<img src="https://raw.githubusercontent.com/ekido-ai/.github/main/profile/banner.svg" alt="Ekido: train on spare GPUs, pay only for what works" width="100%">
+
 # ekido-infra
 
-## What it is
+**How Ekido is set up, released, backed up and tested: server scripts, end-to-end tests and the runbook.**
 
-Server setup, deploy automation, backups, monitoring, end-to-end tests, Kubernetes manifests, and the operator runbook for Ekido's hosted Base Sepolia test network (`https://ekido.xyz`).
+[![CI](https://github.com/ekido-ai/ekido-infra/actions/workflows/ci.yml/badge.svg)](https://github.com/ekido-ai/ekido-infra/actions/workflows/ci.yml)
+![Licence](https://img.shields.io/badge/licence-all%20rights%20reserved-131E29)
+![Language](https://img.shields.io/badge/language-Shell%20%2F%20Python%20%2F%20YAML-FE5000)
 
-- `server/`: bootstrap, restore, Postgres, Valkey, Caddyfile, systemd units, AWS setup (`server/aws/`), ops scripts (`server/ops/`), assistant engines (`server/assistant/`), model publisher (`server/inference/`), and Python pins (`server/requirements.txt`).
-- `deploy.json` and `deploy.live.json`: the branches/tags allowed to promote and the exact commits live runs.
-- `tools/`: `promote.py`, preflight checks, test runners, and wallet helpers.
-- `k8s/`: plain Kustomize manifests for Kubernetes (not used on live yet).
-- `e2e/` and `experiments/`: cross-service tests and experiment scripts.
+Status: prototype running on Base Sepolia (testnet) with Razorpay test-mode payments. Live runs systemd services, not Kubernetes yet.
 
-## How it fits with the other repos
+## What it does
 
-`deploy.live.json` maps every service repo into the server layout under `/opt/ekido`:
+- Stores `deploy.json` and `deploy.live.json`, pinning the exact commits deployed to `https://ekido.xyz`.
+- Provides `server/` scripts for bootstrap, PostgreSQL, Valkey, Caddy routing, systemd units, backups, and restore drills.
+- Provides `tools/promote.py` to open reviewed promotion pull requests and roll back by reverting them.
+- Holds plain Kustomize manifests in `k8s/` (validated in CI, not deployed to live yet).
+- Runs cross-service end-to-end fault and customer tests (`e2e/`) nightly against each repo's `main` branch.
 
-- [ekido-core](https://github.com/ekido-ai/ekido-core) (`v0.4.7`): shared library, API contract, design docs, and evidence.
-- [ekido-coordinator](https://github.com/ekido-ai/ekido-coordinator) (Python, port 8003): scheduling, recovery, checkpoints, settlement.
-- [ekido-platform](https://github.com/ekido-ai/ekido-platform) (Python, port 8010): accounts, teams, API keys, quotes, Razorpay test-mode payments.
-- [ekido-inference](https://github.com/ekido-ai/ekido-inference) (Rust, port 8020): model serving gateway.
-- [ekido-workers](https://github.com/ekido-ai/ekido-workers) (Python): agent, training runtime, verifier, provider kit.
-- [ekido-web](https://github.com/ekido-ai/ekido-web) (Next.js, port 3101): web app.
-- [ekido-contracts](https://github.com/ekido-ai/ekido-contracts) (Solidity): Base Sepolia escrow and registry contracts.
+## How it fits in Ekido
 
-## How to run it on your own computer
+```mermaid
+flowchart LR
+  web[ekido-web] --> platform[ekido-platform]
+  platform --> coord[ekido-coordinator]
+  workers[ekido-workers] <--> coord
+  coord --> contracts[ekido-contracts]
+  coord --> core[ekido-core]
+  inference[ekido-inference] --> platform
+  infra[ekido-infra] -.-> coord
+  style infra fill:#FE5000,stroke:#131E29,color:#FFFFFF
+```
 
-Check whether `deploy.live.json` matches the latest green commits (read-only, queries GitHub):
+| Repository | Role |
+| --- | --- |
+| [ekido-core](https://github.com/ekido-ai/ekido-core) | Shared Python library, API specs, schemas, and experiment records |
+| [ekido-coordinator](https://github.com/ekido-ai/ekido-coordinator) | Job scheduling, recovery, checkpoints, and settlement (Python) |
+| [ekido-platform](https://github.com/ekido-ai/ekido-platform) | Accounts, teams, API keys, quotes, and test-mode payments (Python) |
+| [ekido-workers](https://github.com/ekido-ai/ekido-workers) | Provider agent, training runtime, verifier, and provider kit (Python) |
+| [ekido-contracts](https://github.com/ekido-ai/ekido-contracts) | Escrow, provider registry, and proof anchor contracts (Solidity) |
+| [ekido-inference](https://github.com/ekido-ai/ekido-inference) | Model serving gateway (Rust) |
+| [ekido-web](https://github.com/ekido-ai/ekido-web) | Web app and in-browser PII remover (TypeScript, Rust/Wasm) |
+| [.github](https://github.com/ekido-ai/.github) | Organisation profile |
+
+## Quick start
+
+Check whether `deploy.live.json` matches the latest passing commits (read-only, queries GitHub):
 
 ```bash
 python tools/promote.py --check
@@ -33,12 +54,10 @@ python tools/promote.py --check
 Render the Kubernetes overlay locally:
 
 ```bash
-kubectl kustomize k8s/overlays/live
+kustomize build k8s/overlays/live
 ```
 
-`docker-compose.yml` starts a local Postgres 17 container on `127.0.0.1:5433` (it still uses the earlier `gpuchain` project name on purpose).
-
-## How to test it
+## Tests
 
 Matches `.github/workflows/ci.yml`:
 
@@ -49,26 +68,34 @@ python -m unittest discover -s server/tests -p 'test_release_manifest.py' -v
 python -m unittest discover -s server/tests -p 'test_*deploy.py' -v
 ```
 
-CI also runs `test_caddy_inference_routes.py` with a pinned Caddy binary (`CADDY_BIN`) and validates `k8s/overlays/live` with pinned `kustomize` and `kubeconform`.
+CI also runs `test_caddy_inference_routes.py` with `CADDY_BIN`, a PostgreSQL restore drill (`server/tests/restore_drill.sh`), and `kubeconform` validation of `k8s/overlays/live`.
 
-The end-to-end tests start a real coordinator, provider agents and verifiers on CPU and kill them on purpose (and `customer` runs the real platform and coordinator together with scripted device/verifier protocols). `.github/workflows/e2e.yml` runs them every night against the main branch of each repo. Locally, with the repos side by side (`customer` also needs `ekido-platform`):
+Run end-to-end tests with sibling repository checkouts:
 
 ```bash
 python e2e/run.py --repos .. recovery encrypted customer
 ```
 
-## How it is built and deployed
+## Layout
 
-- There is **one environment: `live`**, at `https://ekido.xyz` (rebuilt 27 December 2026). There is no staging server; it was retired on 27 December 2026.
-- **Live does not run on Kubernetes yet; it runs systemd services.** `k8s/` holds the Kubernetes manifests.
-- A merge to `main` does not reach live. Run `python tools/promote.py` to update `deploy.live.json` and open a pull request. After review and squash merge, `ekido-autodeploy.timer` installs those exact commits within about 5 minutes.
-- To roll back, revert the promotion pull request.
-- `.github/workflows/deploy.yml` waits for `https://api.ekido.xyz/deploy/version.json` to match `deploy.live.json` and checks the site. `.github/workflows/uptime.yml` checks `/sepolia/readyz` and key pages every 15 minutes.
+| Path | Contents |
+| --- | --- |
+| `server/` | Bootstrap, database, proxy, systemd units, backups, and tests |
+| `tools/` | Promotion, preflight, and wallet helper scripts |
+| `k8s/` | Kustomize base and overlays (see [`k8s/README.md`](k8s/README.md)) |
+| `e2e/` | End-to-end fault, recovery, encryption, and customer tests |
+| `experiments/` | Cross-service demo and experiment scripts |
+| `docs/` | System design, readiness, and security docs |
+| `RUNBOOK.md` | Operator runbook for the live environment |
 
-## Where to read more
+## Configuration
 
-- [RUNBOOK.md](RUNBOOK.md): running, checking, backing up, restoring, and promoting the live server.
-- [k8s/README.md](k8s/README.md): Kubernetes manifests, replica limits, secrets, and open items.
-- Shared docs live in [ekido-core](https://github.com/ekido-ai/ekido-core): [ARCHITECTURE.md](ARCHITECTURE.md), [docs/system-design.md](docs/system-design.md), [docs/security-and-privacy.md](docs/security-and-privacy.md), [docs/production-readiness.md](docs/production-readiness.md).
+Live runs pinned commits from `deploy.live.json`. Merging to `main` in a service repo does not deploy it. Run `python tools/promote.py` to open a promotion pull request; reverting that pull request rolls back.
 
-Every change is a squash-merged pull request using the PR template; the **Gate** check enforces it. Test networks only (Base Sepolia, Razorpay test mode). Licence: all rights reserved (see [LICENSE](LICENSE)).
+## Contributing
+
+Open a pull request using `.github/pull_request_template.md`. The Gate workflow checks pull request reports before merge.
+
+## Licence
+
+All rights reserved. See [`LICENSE`](LICENSE).
