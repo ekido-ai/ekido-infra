@@ -337,7 +337,7 @@ The assistant runs two local models, each in its own systemd unit, on loopback o
 
 | Unit | Model | Port | Memory cap |
 |---|---|---|---|
-| `ekido-assistant-guard` | Qwen3Guard-Gen-0.6B, the safety screen in front of every message | 8031 | 1 GB |
+| `ekido-assistant-guard` | Qwen3Guard-Gen-0.6B, the safety screen in front of every message | 8031 | 1.5 GB |
 | `ekido-assistant` | the bake-off winner, which picks the recipe | 8032 | 3.2 GB |
 
 `server/assistant/assistant-engine.sh` builds `llama-server` from source at the pinned tag in `server/assistant/models.lock.json`. It downloads each model from its pinned Hugging Face commit, checks every weights file's sha256, and converts with llama.cpp's own converter when there's no official GGUF. It never deletes anything; a file that fails its check is kept as `*.bad`.
@@ -350,7 +350,11 @@ sudo bash server/assistant/assistant-engine.sh use qwen2.5-1.5b            # swi
 sudo bash server/assistant/assistant-engine.sh status
 ```
 
-Platform reaches them through `ASSISTANT_GUARD_URL=http://127.0.0.1:8031` and `ASSISTANT_ENGINE_URL=http://127.0.0.1:8032` in `/etc/ekido/platform.env`. Without them, the assistant answers 503 (fail closed).
+Platform reaches them through `ASSISTANT_GUARD_URL=http://127.0.0.1:8031` and `ASSISTANT_ENGINE_URL=http://127.0.0.1:8032` in `/etc/ekido/platform.env`. Without them, or without `ASSISTANT_STATE_SECRET` (at least 32 characters, made on the server), the assistant answers 503 (fail closed).
+
+**On live since 30 December 2026** with `gemma-4-e2b`, and `ASSISTANT_OPEN_TO_ALL=false`: only a team switched on in the site's admin area (Teams) can use it. It stays that way until the assistant passes 90% on the blind prompts. An answer takes about 11 seconds on this server, and the first one after a start about 35.
+
+Both engines together hold about 4.5 GB of the 8 GB. If memory runs out, the system stops them first (`OOMScoreAdjust=900`), before a final check or a customer's model. To free the memory by hand: `sudo systemctl stop ekido-assistant ekido-assistant-guard`; the assistant then answers 503, and nothing else changes.
 
 ## How live moves
 

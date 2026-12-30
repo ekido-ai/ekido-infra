@@ -6,7 +6,8 @@ from pathlib import Path
 
 SYSTEMD = Path(__file__).resolve().parents[1] / "systemd"
 KEEP = {"ekido-coordinator", "ekido-platform"}
-STOP_EARLY = {"ekido-verifier@", "ekido-smoke-provider", "ekido-assistant", "ekido-assistant-guard", "ekido-engine@"}
+STOP_EARLY = {"ekido-verifier@", "ekido-smoke-provider", "ekido-engine@"}
+STOP_FIRST = {"ekido-assistant", "ekido-assistant-guard"}
 
 
 def setting(unit, name):
@@ -20,9 +21,11 @@ class MemoryOrder(unittest.TestCase):
             self.assertEqual(setting(unit, "OOMScoreAdjust"), "-500", unit)
         for unit in STOP_EARLY:
             self.assertEqual(setting(unit, "OOMScoreAdjust"), "500", unit)
+        for unit in STOP_FIRST:  # before a customer's final check or model
+            self.assertEqual(setting(unit, "OOMScoreAdjust"), "900", unit)
 
     def test_each_of_them_starts_again_by_itself(self):
-        for unit in KEEP | STOP_EARLY:
+        for unit in KEEP | STOP_EARLY | STOP_FIRST:
             self.assertIn(setting(unit, "Restart"), ("on-failure", "always"), unit)
 
 

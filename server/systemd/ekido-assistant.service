@@ -22,8 +22,8 @@ ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 # The largest candidate (Gemma 4 E2B, Q4_0) is 2.8 GB on disk; the bake-off records real use and this is lowered after.
 MemoryMax=3.2G
-# If the server runs out of memory, stop this one early: it holds no state.
-OOMScoreAdjust=500
+# If the server runs out of memory, stop this one first: it holds no state, and a customer's check or model must not pay for it.
+OOMScoreAdjust=900
 
 [Install]
 WantedBy=multi-user.target
