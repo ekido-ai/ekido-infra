@@ -313,6 +313,14 @@ Both verifiers run on the main server as `ekido-verifier@1` and `@2`. From 29 No
 
 A full restart takes about 2 minutes; every enabled service starts on its own. The Elastic IP stays attached, so DNS keeps working.
 
+## Proofs on the chain
+Every paid job and every finished bulk run leaves a proof: the hashes of the quote, of the signed check and of the split. Every 5 minutes the Coordinator puts the waiting ones in one batch and writes its root to the ProofAnchor contract on Base Sepolia, a test network. No data and no names go on the chain.
+
+- **On:** `ANCHOR_ADDRESS` in `/etc/ekido/coordinator.env` (with `RPC_URL` and `COORDINATOR_PRIVATE_KEY`, which it shares with the escrow). Empty means off; proofs then wait in the table.
+- **Is it working?** `SELECT status, count, tx_hash FROM coordinator.proof_batches ORDER BY created_at DESC LIMIT 5;` should say `ANCHORED`. `MISMATCH` needs a person: the contract holds something else than we sent.
+- **To stop it:** empty `ANCHOR_ADDRESS` and restart `ekido-coordinator` when no job is running. What is already written stays: the contract can't delete.
+- A batch costs a little test ETH. When the address runs dry, proofs wait and payments go on.
+
 ## Topping up gas
 
 When `/readyz` reports low coordinator gas, send a little Base Sepolia test ETH to the coordinator's address (shown on the owner console). Settlements wait, and nothing is lost, until it's topped up.
