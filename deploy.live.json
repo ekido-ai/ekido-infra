@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "342f905bfd25a5f771a30d517e000e5866bc283d",
+      "ref": "59184b91edc02422b303f8566c728d0d7dd49a50",
       "checks": [
         "Scripts"
       ],
@@ -137,7 +137,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "2cd37f94796a9a1c6209754c8432e544e82a595b",
+      "ref": "c3b6d7c9a30fbc3b9c54c197cab1ab2387d9703d",
       "checks": [
         "Web app"
       ],
