@@ -168,7 +168,8 @@ class EndToEnd(Cluster):
         # Probes on CPU report zero memory, so these caps can't force adaptation here. The GPU run covers that.
         a = self.add_provider("a", 6144, "0.001", kind="REAL")
         b = self.add_provider("b", 3072, "0.002")
-        job = self.create_job()
+        total = 1500
+        job = self.create_job(job_spec(total=total, every=25))
         self.post(f"/jobs/{job}/activate")
         self.assertEqual(self.get(f"/jobs/{job}")["fencing_token"], 1, msg=json.dumps(self.events(job))[:1500])
 
@@ -188,7 +189,7 @@ class EndToEnd(Cluster):
 
         # The replacement really resumed instead of starting over, and the chain is unbroken.
         checkpoints = self.committed(job)
-        self.assertEqual(checkpoints[-1]["logical_step"], 400)
+        self.assertEqual(checkpoints[-1]["logical_step"], total)
         signers = {c["signer"] for c in checkpoints}
         self.assertEqual(len(signers), 2, "both providers should have contributed checkpoints")
         by_hash = {c["manifest_hash"]: c for c in checkpoints}
@@ -230,7 +231,8 @@ class EndToEnd(Cluster):
     def test_killing_the_whole_agent_is_detected_and_recovered(self):
         self.add_provider("a", 6144, "0.001", kind="REAL")
         self.add_provider("b", 3072, "0.002")
-        job = self.create_job()
+        total = 1500
+        job = self.create_job(job_spec(total=total, every=25))
         self.post(f"/jobs/{job}/activate")
         self.wait_for(lambda: self.committed(job), "a checkpoint before the kill")
 
@@ -238,11 +240,11 @@ class EndToEnd(Cluster):
         self.wait_for(lambda: self.events(job, "failure.detected"), "detecting a dead agent", 30)
         self.assertIn(self.events(job, "failure.detected")[0]["data"]["cause"], ("DISCONNECT", "HEARTBEAT_LOST"))
         self.wait_for(lambda: self.state(job) in ("VALIDATING", "COMPLETED"), "the replacement to finish", 180)
-        self.assertEqual(self.committed(job)[-1]["logical_step"], 400)
+        self.assertEqual(self.committed(job)[-1]["logical_step"], total)
 
     def test_no_replacement_fails_the_job_honestly(self):
         self.add_provider("a", 6144, "0.001", kind="REAL")
-        job = self.create_job()
+        job = self.create_job(job_spec(total=1500, every=25))
         self.post(f"/jobs/{job}/activate")
         self.wait_for(lambda: self.committed(job), "a checkpoint")
         self.post("/demo/faults", {"job_id": job, "kind": "KILL_CONTAINER"})

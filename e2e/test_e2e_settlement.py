@@ -88,8 +88,8 @@ class Settlement(Cluster):
                 env={**os.environ, "PYTHONPATH": PYTHONPATH, "PYTHONDONTWRITEBYTECODE": "1"}, stdout=log, stderr=subprocess.STDOUT,
             )
 
-    def new_job(self):
-        return self.post("/jobs", {"workload": self.spec, "policy": self.policy, "budget_usdc": "5", "deadline_seconds": 1800})
+    def new_job(self, spec=None):
+        return self.post("/jobs", {"workload": spec or self.spec, "policy": self.policy, "budget_usdc": "5", "deadline_seconds": 1800})
 
     def fund(self, created, *, budget=BUDGET, spec_hash=None, seconds=7200):
         # The latest block can be minutes old if the last test ran long, and a deadline must be ahead of the next one.
@@ -175,13 +175,17 @@ class Settlement(Cluster):
         self.assertEqual(self.onchain_state(created), "Funded", "no work, so the client can still just cancel")
 
     def test_the_whole_story_settles_exactly_on_chain(self):
+        # 1500 steps leaves 1300 (26 checkpoints) after checkpoint 4, hits probation at c's first checkpoint,
+        # and still fits the 5 USDC budget even if b does all 1500 steps (1500 * 0.003 = 4.50 USDC).
+        total = 1500
+        spec = job_spec(total=total, every=50)
         provider_a = self.add_provider("a", 6144, "0.001", kind="REAL")
         self.add_provider("c", 6144, "0.002", kind="INJECTED_FAULT", fault={"kind": "POISON", "at_step": 0})
         self.add_provider("b", 6144, "0.003")
         before = {k: self.owed(WALLETS[k]) for k in "abc"}
         client_before = self.owed(CLIENT)
 
-        created = self.new_job()
+        created = self.new_job(spec)
         job = created["job_id"]
         self.fund(created)
         self.assertEqual(self.onchain_state(created), "Funded")
@@ -192,7 +196,7 @@ class Settlement(Cluster):
         first_key = self.provider(provider_a)["enrolled_key"]
         fault = self.post("/demo/faults", {"job_id": job, "kind": "KILL_CONTAINER"})
         self.assertTrue(fault["delivered"], f"fault was not delivered: {fault}")
-        self._assert_stopped_before_end(job, first_key, self.spec["total_logical_steps"], fault, self.committed(job))
+        self._assert_stopped_before_end(job, first_key, total, fault, self.committed(job))
         self.wait_for(lambda: self.events(job, "checkpoint.rejected"), "the cheater to be rejected", 240)
         self.wait_for(lambda: self.state(job) == "SETTLED", "settlement on-chain", 360)
 
@@ -204,7 +208,7 @@ class Settlement(Cluster):
         self.assertGreater(earned["b"], 0)
         self.assertEqual(earned["a"], steps["a"] * 1_000, "0.001 USDC a step for every accepted step")
         self.assertEqual(earned["b"], steps["b"] * 3_000, "0.003 USDC a step for every accepted step")
-        self.assertEqual(steps["a"] + steps["b"], 400)
+        self.assertEqual(steps["a"] + steps["b"], total)
         self.assertEqual(self.owed(CLIENT) - client_before, BUDGET - earned["a"] - earned["b"], "the rest goes back to the client")
 
         balance = self.usdc.functions.balanceOf(self.escrow.address).call()

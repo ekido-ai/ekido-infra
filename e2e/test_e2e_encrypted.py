@@ -41,7 +41,8 @@ class EncryptedJob(Cluster):
     def test_an_encrypted_job_survives_a_kill_and_its_model_can_be_opened(self):
         self.add_provider("a", 6144, "0.001", kind="REAL")
         self.add_provider("b", 6144, "0.002")
-        spec = job_spec(total=400, every=25)
+        total = 1500
+        spec = job_spec(total=total, every=50)
         policy = {
             "schema_version": 1, "metric": "accuracy", "min_absolute": 0.5, "non_inferiority_margin": 0.02, "confidence": 0.95, "bootstrap_resamples": 500,
             "eval_set_hash": load_eval_set(spec, 512).hash, "eval_version_hash": "e" * 64, "probation_steps": 50, "probation_margin": 0.05,
@@ -55,7 +56,7 @@ class EncryptedJob(Cluster):
         self.wait_for(lambda: self.state(job) in ("COMPLETED", "SETTLED", "FAILED"), "the verifiers' final decision", 240)
         self.assertIn(self.state(job), ("COMPLETED", "SETTLED"), json.dumps(self.events(job)[-6:])[:3000] + self.agent_logs())
         checkpoints = self.committed(job)
-        self.assertEqual(checkpoints[-1]["logical_step"], 400)
+        self.assertEqual(checkpoints[-1]["logical_step"], total)
         self.assertEqual(len({c["signer"] for c in checkpoints}), 2, "both providers should have contributed checkpoints")
 
         # Nothing readable is stored: every blob the providers uploaded is an age file.
