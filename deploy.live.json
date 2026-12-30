@@ -49,7 +49,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "2014a404a992e8dc81499574a63a4ff108adb864",
+      "ref": "bf0babe42b74113c6a9c31cf9322b694f56912c9",
       "checks": [
         "Python (platform)",
         "Postgres"
