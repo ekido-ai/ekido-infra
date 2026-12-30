@@ -13,7 +13,7 @@ images:
   - name: ghcr.io/ekido-ai/ekido-inference
     newTag: 03551cf564fa303f1a9f9961adc114a366965dac
   - name: ghcr.io/ekido-ai/ekido-web
-    newTag: aea812583f628631fd5c9254b56a528ec0b1a13f
+    newTag: 18fe6bef11a16fc25a339461833bb20e79204a75
   - name: ghcr.io/ekido-ai/ekido-verifier
     newTag: e34869c0a096cfb911efd284485a703b6ede3054
 

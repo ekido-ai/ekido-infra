@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "f00e872367d594edfa5a1e40a950a5d945a26ae8",
+      "ref": "5835c675092f22ceaa498b8836c177901abb6dd4",
       "checks": [
         "Scripts"
       ],
@@ -110,7 +110,7 @@
     {
       "name": "devices",
       "repo": "ekido-ai/ekido-devices",
-      "ref": "d85745cd8690270eb26e93d5098668ed79729136",
+      "ref": "4c6e0989605cc2dc78a3b4b46cd3db7e0c32ed89",
       "checks": [
         "Devices (Rust)",
         "With the Platform"
@@ -137,7 +137,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "aea812583f628631fd5c9254b56a528ec0b1a13f",
+      "ref": "18fe6bef11a16fc25a339461833bb20e79204a75",
       "checks": [
         "Web app"
       ],
