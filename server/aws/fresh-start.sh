@@ -15,6 +15,7 @@ export PYTHONPATH=$APP/packages/ekido_core
 SITE=ekido.xyz
 API=api.ekido.xyz
 ESCROW=0x1BF65f755457a92850009c88AFb337Ec57745a22
+ANCHOR=0x106Fca32CCf05Dd965B1274E9F2D3B650dDE7115
 REGISTRY=0xcdf927CE0D885552529C5463993e64429a51c2Ff
 FEE_RECIPIENT=0x915f91f109980C5E810507feD50d5D364d15E074
 RPC=https://sepolia.base.org
@@ -90,7 +91,7 @@ address() { WALLET_KEY="${S[$1]}" "$PY" -c 'import os; from eth_account import A
 VERIFIERS="$(address verifier-1-key),$(address verifier-2-key)"
 
 {
-  printf '%s\n' CHAIN_ID=84532 "RPC_URL=$RPC" "ESCROW_ADDRESS=$ESCROW" EXPLORER_URL=https://sepolia.basescan.org \
+  printf '%s\n' CHAIN_ID=84532 "RPC_URL=$RPC" "ESCROW_ADDRESS=$ESCROW" "ANCHOR_ADDRESS=$ANCHOR" EXPLORER_URL=https://sepolia.basescan.org \
     "VERIFIER_ADDRESSES=$VERIFIERS" VERIFIER_QUORUM=2 PROTOCOL_FEE_BPS=800 "PROTOCOL_FEE_RECIPIENT=$FEE_RECIPIENT" \
     INDEX_ENABLED=true "INDEX_ADDRESSES=$ESCROW,$REGISTRY" INDEX_FROM_BLOCK=55622043 \
     INDEX_RPC_URL=https://base-sepolia.gateway.tenderly.co \
