@@ -380,6 +380,15 @@ Platform reaches them through `ASSISTANT_GUARD_URL=http://127.0.0.1:8031` and `A
 
 Both engines together hold about 4.5 GB of the 8 GB. If memory runs out, the system stops them first (`OOMScoreAdjust=900`), before a final check or a customer's model. To free the memory by hand: `sudo systemctl stop ekido-assistant ekido-assistant-guard`; the assistant then answers 503, and nothing else changes.
 
+## Working across repos
+Ekido has one repo per part. Three tools keep them in step:
+
+- **A change in two repos:** each pull request names the other in its description, on a line of its own: `Goes with ekido-ai/<repo>#<number>`. `tools/promote.py` refuses a release while a named pull request is not merged, or is merged but not in the commit live would run. Merge both, then promote once. To release anyway, `--allow-unpaired`, with the reason in the release pull request.
+- **A new ekido-core version:** tag it in ekido-core, then `python tools/bump_core.py v0.4.8` shows every pin (CI, Dockerfiles with the tag's commit, READMEs, deploy.json); with `--apply` it opens one pull request per repo, each naming the others. Commit deploy.json here in its own pull request.
+- **A new repo, or a check that nothing drifted:** `python tools/setup_repo.py --all` reports settings, security, teams, branch rules and missing standard files in every repo; `python tools/setup_repo.py <repo> --apply` sets what differs. Standard files (shared workflows, PR template, CODEOWNERS, Dependabot) are only reported: add them by pull request. Then add the repo to the review order in ekido-core (`.github/scripts/review_order.py`), to the org page (`.github/profile/README.md`) and, if it goes live, to deploy.json.
+
+All three use the `gh` login of whoever runs them. No token is stored.
+
 ## How live moves
 
 The server runs exactly the commits in `deploy.live.json`. `deploy.json` lists what may go there: each repo's branch or tag (`core` is pinned to `tags/v0.4.7`), and the checks that must pass.
