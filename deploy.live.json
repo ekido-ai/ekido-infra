@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "7f7b2477df0faa6f0b1c7e50b6142d4d7d53a298",
+      "ref": "473eb812ea2180eebe29bac29c7db9d9303eafea",
       "checks": [
         "Scripts"
       ],
@@ -64,7 +64,7 @@
     {
       "name": "workers",
       "repo": "ekido-ai/ekido-workers",
-      "ref": "e34869c0a096cfb911efd284485a703b6ede3054",
+      "ref": "250d8a5cb41e11af6821d67b9cd57bfbac1a37ee",
       "checks": [
         "Python (agent)",
         "Python (runtime)",
@@ -110,7 +110,7 @@
     {
       "name": "devices",
       "repo": "ekido-ai/ekido-devices",
-      "ref": "da8857a009053a2f611e7c74d5bd524b5c3d60f8",
+      "ref": "1d6b89cc88aadea45222df0cb72e1e833ccbf967",
       "checks": [
         "Devices (Rust)",
         "With the Platform"
@@ -137,7 +137,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "42ed2a24bd0fcaea034dadc25b2c73660bc01f0e",
+      "ref": "e23698a3e9052c6d288d39f7d329b60629f00ace",
       "checks": [
         "Web app"
       ],
