@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "c84be7f26bc2670a6f6fa0bfdcf4cfae59346003",
+      "ref": "f197f3ceaa082ee0a31b0d279b5bdfdee6108528",
       "checks": [
         "Scripts"
       ],
@@ -30,7 +30,7 @@
     {
       "name": "coordinator",
       "repo": "ekido-ai/ekido-coordinator",
-      "ref": "8ff0f6e7a669e667fcb2b12cce98956ac4469039",
+      "ref": "b70a2a07171b9f914a9a54b1390c53d2c43af5db",
       "checks": [
         "Python (coordinator)",
         "Postgres"
@@ -64,7 +64,7 @@
     {
       "name": "workers",
       "repo": "ekido-ai/ekido-workers",
-      "ref": "250d8a5cb41e11af6821d67b9cd57bfbac1a37ee",
+      "ref": "cc61ae67d50160b07afb768b24a06e0ae633ae29",
       "checks": [
         "Python (agent)",
         "Python (runtime)",
@@ -137,7 +137,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "e23698a3e9052c6d288d39f7d329b60629f00ace",
+      "ref": "e55e63f2eb04e9a7f303b9b917283134f2e969be",
       "checks": [
         "Web app"
       ],
