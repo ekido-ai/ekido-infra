@@ -7,15 +7,15 @@ resources:
 # Promote one service by changing its newTag line in a reviewed PR.
 images:
   - name: ghcr.io/ekido-ai/ekido-coordinator
-    newTag: b2028c2782b49b3b17ff8052d1f4498799ffbf48
+    newTag: 1b921edc0e795ad8856d58052a5d0a3e47af32bd
   - name: ghcr.io/ekido-ai/ekido-platform
-    newTag: 89a0be41bbd2d8a406c65f853d60eaf0def018b0
+    newTag: c9b70a877937dcac229663fb62eafb15f3031485
   - name: ghcr.io/ekido-ai/ekido-inference
     newTag: 03551cf564fa303f1a9f9961adc114a366965dac
   - name: ghcr.io/ekido-ai/ekido-web
     newTag: c3b6d7c9a30fbc3b9c54c197cab1ab2387d9703d
   - name: ghcr.io/ekido-ai/ekido-verifier
-    newTag: 4234426a2ff1c906662dfac341dac4a38065bf95
+    newTag: bf46fdd571852d23c701d3c9743a871a7ab73139
 
 # Cluster-dependent settings go here once the cluster target (k3s vs managed) is decided:
 #
