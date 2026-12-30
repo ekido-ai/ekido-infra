@@ -1,8 +1,8 @@
 """Every Ekido repo set up the same way: settings, security, branch rules, teams and the standard files.
 
     python tools/setup_repo.py --all                    # report what differs in every repo, change nothing
-    python tools/setup_repo.py ekido-models             # the same for one repo
-    python tools/setup_repo.py ekido-models --apply     # set what differs (settings, security, teams, branch rules)
+    python tools/setup_repo.py tasuki                  # the same for one repo
+    python tools/setup_repo.py tasuki      --apply     # set what differs (settings, security, teams, branch rules)
 
 Files (the shared workflows, the pull request template, CODEOWNERS, Dependabot) are only reported, never written: they
 go through a pull request like any other change. ekido-internal is private and has no CI, so its branch rules differ;
@@ -31,10 +31,10 @@ OWN_CHECKS = {
     "ekido-web": ["Web app", "Web e2e", "PII remover (Rust)"],
     "ekido-contracts": ["Contracts", "Slither"],
     "ekido-infra": ["Scripts"],
-    "ekido-models": ["Models (Python)"],
+    "tasuki": ["Models (Python)"],
 }
 TEAM_OF = {"ekido-core": "models-gpus", "ekido-workers": "models-gpus", "ekido-inference": "models-gpus",
-           "ekido-devices": "models-gpus", "ekido-models": "models-gpus", "ekido-platform": "backend",
+           "ekido-devices": "models-gpus", "tasuki": "models-gpus", "ekido-platform": "backend",
            "ekido-coordinator": "backend", "ekido-contracts": "backend", "ekido-web": "web-app", "ekido-infra": "infra"}
 # ekido-core defines the shared checks itself, so there they run under their own names, not "gate / ...".
 CORE_SHARED = ["Dependency review", "PR report", "Conventional PR title"]
