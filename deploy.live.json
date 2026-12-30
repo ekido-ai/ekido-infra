@@ -4,7 +4,7 @@
     {
       "name": "infra",
       "repo": "ekido-ai/ekido-infra",
-      "ref": "ca469587c2fefe95ac6f99d0eb1c02161c8077f7",
+      "ref": "7f7b2477df0faa6f0b1c7e50b6142d4d7d53a298",
       "checks": [
         "Scripts"
       ],
@@ -49,7 +49,7 @@
     {
       "name": "platform",
       "repo": "ekido-ai/ekido-platform",
-      "ref": "8bb359a4b1d88c2f6947f35da96e2ed54da7272a",
+      "ref": "4f2da6cb01a3c2fc9c30a8387f22d011bea0f49c",
       "checks": [
         "Python (platform)",
         "Postgres"
@@ -110,7 +110,7 @@
     {
       "name": "devices",
       "repo": "ekido-ai/ekido-devices",
-      "ref": "d5111472e48569c1f12e7483ec376889ee18087b",
+      "ref": "da8857a009053a2f611e7c74d5bd524b5c3d60f8",
       "checks": [
         "Devices (Rust)",
         "With the Platform"
@@ -137,7 +137,7 @@
     {
       "name": "web",
       "repo": "ekido-ai/ekido-web",
-      "ref": "0bc42946b095281410518c1b5f13111c7b01de71",
+      "ref": "42ed2a24bd0fcaea034dadc25b2c73660bc01f0e",
       "checks": [
         "Web app"
       ],
