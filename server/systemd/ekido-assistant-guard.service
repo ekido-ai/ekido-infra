@@ -21,8 +21,8 @@ ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 # About 0.65 GB of weights plus the context; the cap leaves headroom above that (raised from 1 GB to 1.5 GB).
 MemoryMax=1.5G
-# If the server runs out of memory, stop this one early: it holds no state.
-OOMScoreAdjust=500
+# If the server runs out of memory, stop this one first: it holds no state, and a customer's check or model must not pay for it.
+OOMScoreAdjust=900
 
 [Install]
 WantedBy=multi-user.target
