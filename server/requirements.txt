@@ -104,3 +104,12 @@ PyYAML==6.0.5
 packaging==26.4
 psutil==7.2.2
 tqdm==4.70.2
+# Passkeys for the admin area (ekido-platform). On a running server: `sudo /opt/ekido/venv/bin/pip install 'webauthn==3.1.0'` before promoting it.
+cbor2==6.3.0
+cffi==2.1.1
+cryptography==51.0.1
+pyasn1==0.6.5
+pyasn1_modules==0.4.2
+pycparser==3.12
+pyOpenSSL==26.5.1
+webauthn==3.1.0
