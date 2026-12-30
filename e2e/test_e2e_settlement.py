@@ -113,7 +113,25 @@ class Settlement(Cluster):
             self.post(f"/jobs/{job_id}/activate")
         return caught.exception.code, caught.exception.read().decode()
 
+    def _handover_detail(self, job_id, fault, checkpoints, steps=None):
+        seen = [(c["logical_step"], c["state"], c["signer"]) for c in checkpoints]
+        timeline = [
+            (e["type"], e["data"].get("step") if "step" in e["data"] else e["data"].get("stage"))
+            for e in self.events(job_id)
+            if e["type"].startswith(("recovery.", "checkpoint."))
+        ]
+        return f"steps={steps}, checkpoints={seen}, fault={fault}, events={timeline}\n{self.agent_logs()}"
+
+    def _assert_stopped_before_end(self, job_id, first_key, total, fault, checkpoints, steps=None):
+        first_key = (first_key or "").lower()
+        first_steps = [c["logical_step"] for c in checkpoints if first_key and (c["signer"] or "").lower() == first_key]
+        if first_steps and max(first_steps) >= total:
+            self.fail(f"the first provider finished before it could be stopped; {self._handover_detail(job_id, fault, checkpoints, steps)}")
+
     def test_secure_real_workers_settle_after_provider_handover(self):
+        # 1500 steps leaves 1300 (26 checkpoints) after checkpoint 4, and 1500 * 0.003 = 4.50 USDC still fits the 5 USDC budget.
+        total = 1500
+        base_spec = job_spec(total=total, every=50)
         providers = [("a", self.add_provider("a", 6144, "0.001", kind="REAL"), "0.001"), ("b", self.add_provider("b", 6144, "0.003"), "0.003")]
         before = {name: self.owed(WALLETS[name]) for name, _, _ in providers}
         client = Account.from_key(CLIENT).address.lower()
@@ -121,20 +139,29 @@ class Settlement(Cluster):
         contract = self.escrow.address.lower()
         terms = []
         for name, provider_id, rate in providers:
-            quote = provider_quote(job_id=job_id, onchain_id=onchain_id, chain_id=self.w3.eth.chain_id, contract=contract, provider_id=provider_id, rate=rate, workload=workload_hash(self.spec), key=WALLETS[name])
+            quote = provider_quote(job_id=job_id, onchain_id=onchain_id, chain_id=self.w3.eth.chain_id, contract=contract, provider_id=provider_id, rate=rate, workload=workload_hash(base_spec), key=WALLETS[name])
             terms.append({"provider_id": provider_id, "wallet": quote["wallet"], "price_per_step": rate, "quote": quote})
-        spec = dict(self.spec, provider_terms=terms)
+        spec = dict(base_spec, provider_terms=terms)
         binding = job_binding(job_id=job_id, onchain_id=onchain_id, chain_id=self.w3.eth.chain_id, contract=contract, spec=spec, policy=self.policy, budget="5", key=CLIENT)
         created = self.post("/jobs", {"job_id": job_id, "client_address": client, "job_binding": binding, "workload": spec, "policy": self.policy, "budget_usdc": "5", "deadline_seconds": 1800})
         self.fund(created)
         self.post(f"/jobs/{job_id}/activate")
         self.wait_for(lambda: len(self.committed(job_id)) >= 4, "secure job checkpoints", 120)
-        self.post("/demo/faults", {"job_id": job_id, "kind": "KILL_CONTAINER"})
+        first_key = self.provider(providers[0][1])["enrolled_key"]
+        fault = self.post("/demo/faults", {"job_id": job_id, "kind": "KILL_CONTAINER"})
+        self.assertTrue(fault["delivered"], f"fault was not delivered: {fault}")
+        self._assert_stopped_before_end(job_id, first_key, total, fault, self.committed(job_id))
         self.wait_for(lambda: self.state(job_id) == "SETTLED", "secure settlement after handover", 360)
         self.assertEqual(self.onchain_state(created), "Settled")
         steps = self.get(f"/jobs/{job_id}/settlement-preview")["steps"]
+        checkpoints = self.committed(job_id)
+        self._assert_stopped_before_end(job_id, first_key, total, fault, checkpoints, steps)
         for name, _, rate in providers:
-            self.assertGreater(steps.get(name, 0), 0)
+            self.assertGreater(
+                steps.get(name, 0),
+                0,
+                f"provider {name} had no steps; {self._handover_detail(job_id, fault, checkpoints, steps)}",
+            )
             self.assertEqual(self.owed(WALLETS[name]) - before[name], int(Decimal(rate) * 1_000_000) * steps[name])
 
     def test_a_short_on_chain_deadline_is_refused_before_any_work_starts(self):
@@ -148,7 +175,7 @@ class Settlement(Cluster):
         self.assertEqual(self.onchain_state(created), "Funded", "no work, so the client can still just cancel")
 
     def test_the_whole_story_settles_exactly_on_chain(self):
-        self.add_provider("a", 6144, "0.001", kind="REAL")
+        provider_a = self.add_provider("a", 6144, "0.001", kind="REAL")
         self.add_provider("c", 6144, "0.002", kind="INJECTED_FAULT", fault={"kind": "POISON", "at_step": 0})
         self.add_provider("b", 6144, "0.003")
         before = {k: self.owed(WALLETS[k]) for k in "abc"}
@@ -162,7 +189,10 @@ class Settlement(Cluster):
         self.assertEqual(self.onchain_state(created), "Active")
 
         self.wait_for(lambda: len(self.committed(job)) >= 4, "A's checkpoints", 120)
-        self.post("/demo/faults", {"job_id": job, "kind": "KILL_CONTAINER"})
+        first_key = self.provider(provider_a)["enrolled_key"]
+        fault = self.post("/demo/faults", {"job_id": job, "kind": "KILL_CONTAINER"})
+        self.assertTrue(fault["delivered"], f"fault was not delivered: {fault}")
+        self._assert_stopped_before_end(job, first_key, self.spec["total_logical_steps"], fault, self.committed(job))
         self.wait_for(lambda: self.events(job, "checkpoint.rejected"), "the cheater to be rejected", 240)
         self.wait_for(lambda: self.state(job) == "SETTLED", "settlement on-chain", 360)
 
