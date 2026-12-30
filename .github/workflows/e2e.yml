@@ -52,7 +52,10 @@ jobs:
         run: echo "ekido-platform $(git -C ekido-platform rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
       - if: matrix.test == 'customer'
         name: Install Platform dependencies
-        run: pip install "fpdf2>=2.8,<3" "webauthn>=3.1,<4" "cryptography>=45"
+        # From the Platform's own list, so a new package there can't break this test again.
+        run: |
+          python -c "import tomllib; print(*tomllib.load(open('ekido-platform/pyproject.toml', 'rb'))['project']['dependencies'], sep='\n')" > platform-needs.txt
+          pip install -r platform-needs.txt
       - if: matrix.test == 'settlement' || matrix.test == 'chain'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: ekido-ai/ekido-contracts, path: ekido-contracts, persist-credentials: false }
