@@ -321,6 +321,22 @@ Every paid job and every finished bulk run leaves a proof: the hashes of the quo
 - **To stop it:** empty `ANCHOR_ADDRESS` and restart `ekido-coordinator` when no job is running. What is already written stays: the contract can't delete.
 - A batch costs a little test ETH. When the address runs dry, proofs wait and payments go on.
 
+## The admin area
+
+`https://ekido.xyz/admin` opens in three steps: signed in with an email from `ADMIN_EMAILS`, a passkey (fingerprint, face or the device's PIN), and the passkey again for each change. The rules are in `ekido_platform/admin_lock.py`.
+
+**First passkey, or every passkey is lost.** Make a setup code on the server, then type it on the admin page within 15 minutes:
+
+```bash
+sudo /opt/ekido-ops/ekido-admin-code.sh <the admin's email>
+```
+
+- Only someone who can run commands on the server can make a code, so a stolen mailbox opens nothing. Making a new code cancels the older ones.
+- Have two passkeys on different devices. The second one is added on the page itself (Passkeys), without a code.
+- **Someone has got in, or might have:** empty `ADMIN_EMAILS` in `/etc/ekido/platform.env` and restart `ekido-platform`. The area is then shut for everybody. After that, look at the audit log (`platform.admin_actions`).
+- **The emergency stop** (new orders, bulk runs, accounts, model answers) is in the table `platform.paused_parts`: a row means paused. If the page can't be reached, add or remove the row by hand.
+- It needs the Python package `webauthn`. Without it the admin area stays shut and the rest of the site works.
+
 ## Topping up gas
 
 When `/readyz` reports low coordinator gas, send a little Base Sepolia test ETH to the coordinator's address (shown on the owner console). Settlements wait, and nothing is lost, until it's topped up.
