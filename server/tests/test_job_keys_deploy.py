@@ -18,11 +18,6 @@ class JobKeyDeploy(unittest.TestCase):
         self.assertRegex(lines[0], r"\bJOB_KEY_WRAP=kms\b")  # exactly this value: never empty, never local
         self.assertLess(text.index("JOB_KEY_WRAP=kms"), text.index("ready ekido-coordinator"))
 
-    def test_the_runbook_tells_the_operator_what_to_do_and_what_not_to_promise(self):
-        text = (SERVER.parent / "RUNBOOK.md").read_text(encoding="utf-8")
-        for needle in ("pip install 'pyrage==", "JOB_KEY_WRAP=kms", "kms:Decrypt", "older database backups"):
-            self.assertIn(needle, text)
-
 
 if __name__ == "__main__":
     unittest.main()

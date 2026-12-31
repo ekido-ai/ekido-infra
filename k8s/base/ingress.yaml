@@ -2,7 +2,7 @@
 # ingressClassName, TLS certificates, and controller-specific rules (strip /sepolia prefix,
 # regex match for /sepolia/v1/models/<id>/predict, 308 redirect from api.ekido.xyz non-API
 # paths to ekido.xyz, gzip, security headers, removing Server header, WebSocket upgrades)
-# belong in overlays/live once the ingress controller is chosen. See k8s/README.md.
+# belong in overlays/live once the ingress controller is chosen.
 #
 # /deploy/* (host /var/lib/ekido-autodeploy/public/version.json with 404 for other paths)
 # has no backing service in Kubernetes and is not reproduced here.

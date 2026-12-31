@@ -62,5 +62,5 @@ fi
 cat <<'NEXT'
 Next, once `curl -s http://127.0.0.1:8030/readyz` answers:
   systemctl restart ekido-platform     # from then on the site offers bulk runs
-Then make an invite for a phone: see "The phone service" in RUNBOOK.md.
+Then make an invite for a phone: see the operator notes.
 NEXT

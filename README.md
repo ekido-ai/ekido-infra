@@ -84,11 +84,9 @@ python e2e/run.py --repos .. recovery encrypted customer
 | --- | --- |
 | `server/` | Bootstrap, database, proxy, systemd units, backups, and tests |
 | `tools/` | Promotion, preflight, and wallet helper scripts |
-| `k8s/` | Kustomize base and overlays (see [`k8s/README.md`](k8s/README.md)) |
 | `e2e/` | End-to-end fault, recovery, encryption, and customer tests |
 | `experiments/` | Cross-service demo and experiment scripts |
 | `docs/` | System design, readiness, and security docs |
-| `RUNBOOK.md` | Operator runbook for the live environment |
 
 ## Configuration
 

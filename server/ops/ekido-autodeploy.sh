@@ -67,7 +67,7 @@ same() { diff -rq --strip-trailing-cr --exclude tests --exclude __pycache__ "$1"
 
 # Python dependencies are never changed automatically.
 if [ -f "$APP/apps/coordinator/pyproject.toml" ] && ! same "$SRC/apps/coordinator/pyproject.toml" "$APP/apps/coordinator/pyproject.toml"; then
-  fail "${SHA:0:7}: coordinator dependencies changed; deploy this one by hand (see RUNBOOK.md)"
+  fail "${SHA:0:7}: coordinator dependencies changed; deploy this one by hand"
 fi
 
 PY=no; WEB=no; DEPS=no; OPS=/opt/ekido-ops; OPS_CHANGED=()
