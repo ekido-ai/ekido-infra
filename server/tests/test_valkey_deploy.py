@@ -26,11 +26,6 @@ class ValkeyDeploy(unittest.TestCase):
         unit = (SERVER / "systemd" / "ekido-platform.service").read_text(encoding="utf-8")
         self.assertIn("EnvironmentFile=-/etc/ekido/valkey.env", unit)  # the leading - makes it optional
 
-    def test_the_runbook_has_the_note(self):
-        text = (SERVER.parent / "RUNBOOK.md").read_text(encoding="utf-8")
-        for needle in ("## Cache (Valkey)", "valkey.sh", "pip install 'redis>=5,<7'", "30 seconds"):
-            self.assertIn(needle, text)
-
 
 if __name__ == "__main__":
     unittest.main()

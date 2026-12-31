@@ -41,7 +41,7 @@ jobs:
               gh label create alert --color B60205 --description "Opened by the alerts bot" --force
               gh issue create --title "$title" --label alert --assignee "$OWNER" --body "**$NAME** failed on \`main\`: $RUN
 
-          Start with \`RUNBOOK.md\`. This ticket closes by itself when $NAME passes again."
+          This ticket closes by itself when $NAME passes again."
               ;;
             success)
               if [ -n "$open" ]; then gh issue close "$open" --comment "$NAME passes again: $RUN"; fi
