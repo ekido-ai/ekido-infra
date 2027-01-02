@@ -100,15 +100,22 @@ class Faults(Cluster):
         self.assertEqual(len(self.causes(job)), 1, "its late messages mustn't look like a new failure")
 
     def test_thermal_warning_saves_a_checkpoint_without_failing_over(self):
-        job, ids = self.start()
+        # Regular checkpoints only every 1,000 steps here, so a checkpoint anywhere else can only be the forced one.
+        # With every=25 the forced checkpoint fell on a regular step about once in 25 runs and the test failed (2 Jan).
+        every = 1000
+        for name, price in (("a", "0.0005"), ("b", "0.0006")):
+            self.add_provider(name, 6144, price, kind="REAL" if name == "a" else "CAPPED_PROFILE")
+        job = self.create_job(job_spec(total=TOTAL, every=every), "5")
+        self.post(f"/jobs/{job}/activate")
+        self.wait_for(lambda: any(step >= 50 for step in self.steps(job)), "training to be under way", 90)
         self.inject(job, "THERMAL_WARNING")
         self.wait_for(lambda: self.events(job, "failure.warning"), "the warning", 20)
         warning = self.events(job, "failure.warning")[0]["data"]
         self.assertEqual((warning["rule"], warning["injected"]), ("THERMAL", True))
         self.finish(job)
         self.assertEqual(self.causes(job), [], "a warning isn't a failure")
-        self.assertTrue([c for c in self.committed(job) if c["logical_step"] % 25], "the warning should force an extra checkpoint")
-        self.assert_chain_intact(job)
+        self.assertTrue([c for c in self.committed(job) if c["logical_step"] % every], "the warning should force an extra checkpoint")
+        self.assert_chain_intact(job, every=every)
 
     def test_faults_reach_the_replacement_too(self):
         job, ids = self.start(("a", "b", "c"))
